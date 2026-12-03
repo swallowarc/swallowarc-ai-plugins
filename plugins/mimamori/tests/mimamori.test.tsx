@@ -15,6 +15,7 @@ import {
   itemsOf,
   keysHelp,
   linesOf,
+  subjectOf,
   mergeRoster,
   ordered,
   scrolled,
@@ -210,9 +211,10 @@ test('appended rows become the history: words, thinking, calls and their results
   expect(items[3]).toEqual({
     kind: 'tool',
     id: 't1',
-    call: 'Bash: npm run gen',
-    result: null,
-    isError: false,
+    tool: 'Bash',
+    subject: 'npm run gen',
+    isDone: false,
+    error: null,
   })
 
   items = applyBlocks(
@@ -233,16 +235,18 @@ test('appended rows become the history: words, thinking, calls and their results
   expect(items[3]).toEqual({
     kind: 'tool',
     id: 't1',
-    call: 'Bash: npm run gen',
-    result: 'done\nwrote 3 files',
-    isError: false,
+    tool: 'Bash',
+    subject: 'npm run gen',
+    isDone: true,
+    error: null,
   })
   expect(items[4]).toEqual({
     kind: 'tool',
     id: 't2',
-    call: 'Read: /a.ts',
-    result: 'ENOENT',
-    isError: true,
+    tool: 'Read',
+    subject: 'a.ts',
+    isDone: true,
+    error: 'ENOENT',
   })
 })
 
@@ -267,7 +271,14 @@ test('a saved transcript reads back as the same history', async () => {
   expect(items).toEqual([
     { kind: 'task', text: 'Fix the failing test' },
     { kind: 'say', text: 'Running it.' },
-    { kind: 'tool', id: 't1', call: 'Bash: npm test', result: '1 failed', isError: true },
+    {
+      kind: 'tool',
+      id: 't1',
+      tool: 'Bash',
+      subject: 'npm test',
+      isDone: true,
+      error: '1 failed',
+    },
   ])
 })
 
@@ -283,7 +294,7 @@ test('rows are cut and wrapped by terminal cells, wide characters counting two',
   const lines = linesOf(
     [
       { kind: 'say', text: 'hello' },
-      { kind: 'tool', id: 't', call: 'Bash: ls', result: 'a\nb', isError: true },
+      { kind: 'tool', id: 't', tool: 'Bash', subject: 'ls', isDone: true, error: 'boom' },
       { kind: 'think', text: 'hm' },
     ],
     40,
@@ -291,10 +302,43 @@ test('rows are cut and wrapped by terminal cells, wide characters counting two',
 
   expect(lines).toEqual([
     { text: 'hello', tone: 'say' },
-    { text: '▸ Bash: ls', tone: 'tool' },
-    { text: '  ⎿ a', tone: 'error' },
-    { text: '  ⎿ b', tone: 'error' },
+    { text: '  ▸ Bash ls', tone: 'tool' },
+    { text: '  ✗ Bash: boom', tone: 'error' },
     { text: '∴ hm', tone: 'think' },
+  ])
+})
+
+test('a run of tool calls is one row, and a call says only what it is about', async () => {
+  expect(subjectOf({ file_path: '/Users/me/repo/plugins/kata/skills/finish/SKILL.md' })).toBe(
+    'finish/SKILL.md',
+  )
+  expect(subjectOf({ command: 'cd /Users/me/repo && grep -n kata: SKILL.md' })).toBe(
+    'grep -n kata: SKILL.md',
+  )
+  expect(subjectOf({ command: 'x'.repeat(80) }).length).toBe(48)
+  expect(subjectOf({})).toBe('')
+
+  const call = (id: string, tool: string, subject: string) =>
+    ({ kind: 'tool', id, tool, subject, isDone: true, error: null }) as const
+
+  const lines = linesOf(
+    [
+      { kind: 'say', text: 'first' },
+      call('a', 'Read', 'finish/SKILL.md'),
+      call('b', 'Bash', 'grep one'),
+      call('c', 'Bash', 'grep two'),
+      { kind: 'say', text: 'second' },
+      call('d', 'SubagentHandback', ''),
+    ],
+    60,
+  )
+
+  // The results of the calls are nowhere: only an error would show.
+  expect(lines.map(line => line.text)).toEqual([
+    'first',
+    '  ▸ Read finish/SKILL.md · Bash ×2',
+    'second',
+    '  ▸ SubagentHandback',
   ])
 })
 
@@ -316,7 +360,7 @@ test('the key list and the hint line are made from the bindings', async () => {
   }
 
   expect(help).toContain('/mimamori keys')
-  expect(hintLine(false)).toContain('Ctrl+↓')
+  expect(hintLine(false)).toContain('Option+↓')
   expect(hintLine(false)).toContain('/mimamori keys')
   expect(hintLine(true)).toContain('PgUp/PgDn')
   expect(hintLine(true)).toContain('Esc')
@@ -490,14 +534,14 @@ test('an agent that speaks is listed, and its words show beneath', async ($, on)
   // child a level in.
   expect(texts.some(text => /^▸● Explore [\dms]+ session\.ts validates twice\./.test(text))).toBe(true)
   expect(texts.some(text => /^ {3}● general-purpose [\dms]+ read middleware/.test(text))).toBe(true)
-  // The detail: the task, the thinking, the words, the call and its result.
+  // The detail: the task, the thinking, the words and the call, not its result.
   expect(all).toContain('── Explore survey auth [追従]')
   expect(all).toContain('依頼: Survey the auth code')
   expect(all).toContain('∴ Start with the middleware.')
   expect(all).toContain('Next the callers.')
-  expect(all).toContain('▸ Grep: validate(')
-  expect(all).toContain('  ⎿ 4 matches')
-  expect(all).toContain('Ctrl+↑ Ctrl+↓ 切替 · /mimamori keys で一覧')
+  expect(all).toContain('  ▸ Grep validate(')
+  expect(all).not.toContain('4 matches')
+  expect(all).toContain('Option+↑ Option+↓ 切替 · /mimamori keys で一覧')
 })
 
 test('an agent waiting is told from one running', async ($, on) => {

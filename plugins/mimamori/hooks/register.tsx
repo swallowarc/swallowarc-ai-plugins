@@ -4,6 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { AgentRow, AgentState, Feed, FeedItem } from '../types'
 import {
   BINDINGS,
+  DETAIL_ROWS,
   COMMAND_ACTS,
   COMMAND_WORDS,
   applyBlocks,
@@ -42,7 +43,7 @@ const agents = atom({ plugin: 'mimamori', key: 'agents' } as const, [], {
   shape: 'agents-1',
 })
 const feed = atom({ plugin: 'mimamori', key: 'feed' } as const, NO_FEED, {
-  shape: 'feed-1',
+  shape: 'feed-2',
 })
 const selection = atom(
   { plugin: 'mimamori', key: 'selection' } as const,
@@ -63,8 +64,7 @@ const TONES: Record<Tone, { color?: string; dimColor?: boolean }> = {
   say: {},
   think: { dimColor: true },
   task: { dimColor: true },
-  tool: { color: 'suggestion' },
-  result: { dimColor: true },
+  tool: { dimColor: true },
   error: { color: 'error' },
 }
 
@@ -304,10 +304,10 @@ const press = (
   $: EngineInterface,
   site: Binding['site'],
   key: string,
-  isCtrl: boolean,
+  isMeta: boolean,
 ): boolean => {
   const binding = BINDINGS.find(
-    one => one.site === site && one.key === key && one.ctrl === isCtrl,
+    one => one.site === site && one.key === key && one.meta === isMeta,
   )
 
   if (binding === undefined || drawn.agents === 0) {
@@ -494,25 +494,25 @@ export const register: Register = on => {
   // One hook a key, its matcher spelled out so the engine can read which keys
   // the mod takes. The keys are BINDINGS' own: a test holds the two together.
   on('ui.key', { component: 'Prompt', key: 'down' }, ($, e, next) =>
-    press($, 'prompt', 'down', e.ctrl === true) ? {} : next(e),
+    press($, 'prompt', 'down', e.meta === true) ? {} : next(e),
   )
   on('ui.key', { component: 'Prompt', key: 'up' }, ($, e, next) =>
-    press($, 'prompt', 'up', e.ctrl === true) ? {} : next(e),
+    press($, 'prompt', 'up', e.meta === true) ? {} : next(e),
   )
   on('ui.key', { component: 'Pane', requestId: 'mimamori', key: 'down' }, ($, e, next) =>
-    press($, 'pane', 'down', e.ctrl === true) ? {} : next(e),
+    press($, 'pane', 'down', e.meta === true) ? {} : next(e),
   )
   on('ui.key', { component: 'Pane', requestId: 'mimamori', key: 'up' }, ($, e, next) =>
-    press($, 'pane', 'up', e.ctrl === true) ? {} : next(e),
+    press($, 'pane', 'up', e.meta === true) ? {} : next(e),
   )
   on('ui.key', { component: 'Pane', requestId: 'mimamori', key: 'pageup' }, ($, e, next) =>
-    press($, 'pane', 'pageup', e.ctrl === true) ? {} : next(e),
+    press($, 'pane', 'pageup', e.meta === true) ? {} : next(e),
   )
   on('ui.key', { component: 'Pane', requestId: 'mimamori', key: 'pagedown' }, ($, e, next) =>
-    press($, 'pane', 'pagedown', e.ctrl === true) ? {} : next(e),
+    press($, 'pane', 'pagedown', e.meta === true) ? {} : next(e),
   )
   on('ui.key', { component: 'Pane', requestId: 'mimamori', key: 'f' }, ($, e, next) =>
-    press($, 'pane', 'f', e.ctrl === true) ? {} : next(e),
+    press($, 'pane', 'f', e.meta === true) ? {} : next(e),
   )
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
@@ -550,8 +550,9 @@ export const register: Register = on => {
     )
     const more = foldedLine(folded)
     const listRows = folded.shown.length + (more === '' ? 0 : 1)
-    // The rule between the sections and the hint take a row each.
-    const room = Math.max(1, total - listRows - 2)
+    // The rule between the sections and the hint take a row each. The
+    // history keeps to its latest rows: the pane is not filled with it.
+    const room = Math.min(DETAIL_ROWS, Math.max(1, total - listRows - 2))
     const selected = rows.find(row => row.id === chosen.agentId)
     const items = history.agentId === chosen.agentId ? history.items : []
     const lines = linesOf(items, columns)

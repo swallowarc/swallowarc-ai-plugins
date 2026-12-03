@@ -26,10 +26,13 @@ export type FeedItem =
   | {
       kind: 'tool'
       id: string
-      call: string
-      // The head of the result; null while the call is in flight.
-      result: string | null
-      isError: boolean
+      tool: string
+      // What the call is about, short: a file's name, a command's head.
+      subject: string
+      // False while the call is in flight.
+      isDone: boolean
+      // The first line of the error, when the call failed.
+      error: string | null
     }
 
 // What the detail section shows: the selected agent's history.

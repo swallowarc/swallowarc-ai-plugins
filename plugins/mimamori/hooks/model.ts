@@ -10,9 +10,10 @@ export const QUIET_MS = 3_000
 const DESCRIPTION_CHARS = 80
 const HEADLINE_CHARS = 200
 const SAY_CHARS = 4_000
-const CALL_CHARS = 160
-const RESULT_CHARS = 240
-const RESULT_LINES = 2
+const SUBJECT_CHARS = 48
+const ERROR_CHARS = 160
+// The most rows the history takes: the pane shows the latest, not all of it.
+export const DETAIL_ROWS = 14
 const TASK_LINES = 3
 const THINK_LINES = 6
 
@@ -23,8 +24,8 @@ export const BINDINGS = [
     act: 'next',
     site: 'prompt',
     key: 'down',
-    ctrl: true,
-    label: 'Ctrl+↓',
+    meta: true,
+    label: 'Option+↓',
     does: '次のエージェントを選ぶ',
     hint: '',
   },
@@ -32,8 +33,8 @@ export const BINDINGS = [
     act: 'previous',
     site: 'prompt',
     key: 'up',
-    ctrl: true,
-    label: 'Ctrl+↑',
+    meta: true,
+    label: 'Option+↑',
     does: '前のエージェントを選ぶ',
     hint: '',
   },
@@ -41,7 +42,7 @@ export const BINDINGS = [
     act: 'previous',
     site: 'pane',
     key: 'up',
-    ctrl: false,
+    meta: false,
     label: '↑',
     does: '前のエージェントを選ぶ',
     hint: '',
@@ -50,7 +51,7 @@ export const BINDINGS = [
     act: 'next',
     site: 'pane',
     key: 'down',
-    ctrl: false,
+    meta: false,
     label: '↓',
     does: '次のエージェントを選ぶ',
     hint: '↑↓ 切替',
@@ -59,7 +60,7 @@ export const BINDINGS = [
     act: 'older',
     site: 'pane',
     key: 'pageup',
-    ctrl: false,
+    meta: false,
     label: 'PgUp',
     does: '詳細を古いほうへスクロールする',
     hint: '',
@@ -68,7 +69,7 @@ export const BINDINGS = [
     act: 'newer',
     site: 'pane',
     key: 'pagedown',
-    ctrl: false,
+    meta: false,
     label: 'PgDn',
     does: '詳細を新しいほうへスクロールする',
     hint: 'PgUp/PgDn スクロール',
@@ -77,7 +78,7 @@ export const BINDINGS = [
     act: 'follow',
     site: 'pane',
     key: 'f',
-    ctrl: false,
+    meta: false,
     label: 'f',
     does: '自動追従に戻す',
     hint: 'f 追従',
@@ -112,7 +113,7 @@ export const COMMAND_WORDS = ['keys', 'focus', ...Object.keys(COMMAND_ACTS)]
 export const keysHelp = (): string => {
   const rows = (site: Binding['site']): string[] =>
     BINDINGS.filter(one => one.site === site).map(
-      one => `  ${one.label.padEnd(8)}${one.does}`,
+      one => `  ${one.label.padEnd(10)}${one.does}`,
     )
 
   return [
@@ -123,7 +124,7 @@ export const keysHelp = (): string => {
     '',
     'ペインにフォーカスがあるとき',
     ...rows('pane'),
-    `  ${'Esc'.padEnd(8)}プロンプトへ戻る`,
+    `  ${'Esc'.padEnd(10)}プロンプトへ戻る`,
     '',
     'コマンド',
     ...COMMANDS.map(([name, does]) => `  ${name.padEnd(17)}${does}`),
@@ -540,9 +541,9 @@ export const stepSelection = (
 
 // The input fields that say what a tool call is about, most telling first.
 const SUBJECTS = [
-  'command',
   'file_path',
   'notebook_path',
+  'command',
   'pattern',
   'description',
   'url',
@@ -551,32 +552,35 @@ const SUBJECTS = [
   'prompt',
 ] as const
 
-// `Bash: npm test`, `Read: /src/app.ts`, or the tool's name alone.
-export const describeCall = (tool: string, input: unknown): string => {
-  if (typeof input === 'object' && input !== null) {
-    const fields = input as Record<string, unknown>
-
-    for (const key of SUBJECTS) {
-      const value = fields[key]
-
-      if (typeof value === 'string' && value.trim() !== '') {
-        return oneLine(`${tool}: ${value}`, CALL_CHARS)
-      }
-    }
+// What a call is about, short: a path's last two parts, a command without
+// the `cd` that leads it, anything else cut to a few words.
+export const subjectOf = (input: unknown): string => {
+  if (typeof input !== 'object' || input === null) {
+    return ''
   }
 
-  return tool
-}
+  const fields = input as Record<string, unknown>
 
-// The first rows of a tool's result, as the model read it.
-const headOf = (text: string): string =>
-  text
-    .split('\n')
-    .map(line => line.trim())
-    .filter(line => line !== '')
-    .slice(0, RESULT_LINES)
-    .join('\n')
-    .slice(0, RESULT_CHARS)
+  for (const key of SUBJECTS) {
+    const value = fields[key]
+
+    if (typeof value !== 'string' || value.trim() === '') {
+      continue
+    }
+
+    const text = oneLine(value, 400)
+
+    if (key === 'file_path' || key === 'notebook_path') {
+      return text.split('/').filter(part => part !== '').slice(-2).join('/')
+    }
+
+    const bare = key === 'command' ? text.replace(/^cd\s+\S+\s*(&&|;)\s*/, '') : text
+
+    return bare.length > SUBJECT_CHARS ? `${bare.slice(0, SUBJECT_CHARS - 1)}…` : bare
+  }
+
+  return ''
+}
 
 type Block = { type: string; [field: string]: unknown }
 
@@ -602,6 +606,7 @@ const textOf = (content: unknown): string => {
     .join('\n')
 }
 
+// Marks the call answered; of its result only an error's first line is kept.
 const answer = (
   items: FeedItem[],
   id: string,
@@ -610,7 +615,11 @@ const answer = (
 ): FeedItem[] =>
   items.map(item =>
     item.kind === 'tool' && item.id === id
-      ? { ...item, result: headOf(text), isError }
+      ? {
+          ...item,
+          isDone: true,
+          error: isError ? firstLine(text, ERROR_CHARS) || 'error' : null,
+        }
       : item,
   )
 
@@ -642,9 +651,10 @@ export const applyBlocks = (
         next.push({
           kind: 'tool',
           id: block.id,
-          call: describeCall(String(block.name ?? 'tool'), block.input),
-          result: null,
-          isError: false,
+          tool: String(block.name ?? 'tool'),
+          subject: subjectOf(block.input),
+          isDone: false,
+          error: null,
         })
       }
     } else if (type === 'user') {
@@ -668,14 +678,19 @@ export const applyBlocks = (
   return next.slice(-KEPT_ITEMS)
 }
 
-// What an assistant row gives the list as the agent's latest words.
+// What an assistant row gives the list as the agent's latest words: its
+// text, or its thinking when the row holds no text.
 export const headlineOf = (blocks: readonly Block[]): string => {
-  for (const block of blocks) {
-    if (block.type === 'text' && typeof block.text === 'string') {
-      const line = firstLine(block.text, HEADLINE_CHARS)
+  for (const field of ['text', 'thinking'] as const) {
+    for (const block of blocks) {
+      const value = block.type === field ? block[field] : undefined
 
-      if (line !== '') {
-        return line
+      if (typeof value === 'string') {
+        const line = firstLine(value, HEADLINE_CHARS)
+
+        if (line !== '') {
+          return line
+        }
       }
     }
   }
@@ -714,9 +729,13 @@ export const itemsOf = (messages: readonly SavedMessage[]): FeedItem[] => {
         items.push({
           kind: 'tool',
           id: use.tool_use_id,
-          call: describeCall(use.tool, use.input),
-          result: use.text === undefined ? null : headOf(use.text),
-          isError: use.isError === true,
+          tool: use.tool,
+          subject: subjectOf(use.input),
+          isDone: use.text !== undefined,
+          error:
+            use.isError === true
+              ? firstLine(use.text ?? '', ERROR_CHARS) || 'error'
+              : null,
         })
       }
     } else {
@@ -733,17 +752,74 @@ export const itemsOf = (messages: readonly SavedMessage[]): FeedItem[] => {
   return items.slice(-KEPT_ITEMS)
 }
 
-export type Tone = 'say' | 'think' | 'task' | 'tool' | 'result' | 'error'
+export type Tone = 'say' | 'think' | 'task' | 'tool' | 'error'
 export type Line = { text: string; tone: Tone }
 
 const capped = (rows: string[], limit: number): string[] =>
   rows.length <= limit ? rows : [...rows.slice(0, limit - 1), '…']
 
-// The history as rows of the detail section, `columns` cells wide.
+type ToolItem = Extract<FeedItem, { kind: 'tool' }>
+
+// A run of calls as one row: `▸ Read finish/SKILL.md · Bash ×2`. A tool
+// called once shows what it was about, one called more its count.
+const callsLine = (calls: readonly ToolItem[]): string => {
+  const names: string[] = []
+
+  for (const call of calls) {
+    if (!names.includes(call.tool)) {
+      names.push(call.tool)
+    }
+  }
+
+  return `  ▸ ${names
+    .map(name => {
+      const same = calls.filter(call => call.tool === name)
+      const [only] = same
+
+      if (same.length > 1 || only === undefined) {
+        return `${name} ×${same.length}`
+      }
+
+      return only.subject === '' ? name : `${name} ${only.subject}`
+    })
+    .join(' · ')}`
+}
+
+// The history as rows of the detail section, `columns` cells wide: the
+// agent's words whole, each run of tool calls between them as one row, and
+// of a call's result only an error.
 export const linesOf = (items: readonly FeedItem[], columns: number): Line[] => {
   const lines: Line[] = []
+  let run: ToolItem[] = []
+
+  const flush = (): void => {
+    if (run.length === 0) {
+      return
+    }
+
+    lines.push({ text: fit(callsLine(run), columns), tone: 'tool' })
+
+    for (const call of run) {
+      if (call.error !== null) {
+        lines.push({
+          text: fit(`  ✗ ${call.tool}: ${call.error}`, columns),
+          tone: 'error',
+        })
+      }
+    }
+
+    run = []
+  }
 
   for (const item of items) {
+    if (item.kind === 'tool') {
+      run.push(item)
+
+      continue
+    }
+
+    flush()
+
     if (item.kind === 'say') {
       for (const text of wrap(item.text, columns)) {
         lines.push({ text, tone: 'say' })
@@ -752,25 +828,16 @@ export const linesOf = (items: readonly FeedItem[], columns: number): Line[] => 
       for (const text of capped(wrap(item.text, columns - 2), THINK_LINES)) {
         lines.push({ text: `∴ ${text}`, tone: 'think' })
       }
-    } else if (item.kind === 'task') {
+    } else {
       const rows = capped(wrap(`依頼: ${item.text}`, columns), TASK_LINES)
 
       for (const text of rows) {
         lines.push({ text, tone: 'task' })
       }
-    } else {
-      lines.push({ text: fit(`▸ ${item.call}`, columns), tone: 'tool' })
-
-      for (const text of (item.result ?? '').split('\n')) {
-        if (text !== '') {
-          lines.push({
-            text: fit(`  ⎿ ${text}`, columns),
-            tone: item.isError ? 'error' : 'result',
-          })
-        }
-      }
     }
   }
+
+  flush()
 
   return lines
 }
