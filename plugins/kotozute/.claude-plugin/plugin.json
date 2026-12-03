@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin.json",
+  "name": "kotozute",
+  "displayName": "kotozute - Requests to Other Sessions",
+  "version": "0.1.0",
+  "description": "起動中の他の Claude Code セッションへ依頼を送るスキル。/kotozute:send で相手を一覧から選び、依頼元の会話を踏まえて組み立てた依頼文を、確認のうえ送る。",
+  "author": {
+    "name": "mjkt"
+  },
+  "keywords": ["session", "message", "delegate", "handoff"],
+  "license": "MIT"
+}

@@ -14,8 +14,10 @@ Claude Code の[プラグインマーケットプレイス](https://code.claude.
 | `buntai` | 日本語の文体規範のスキル集。k16shikano 氏公開の文章規範を収録する | [plugins/buntai](plugins/buntai/README.md) |
 | `bash-meter` | Bash の実行時間と失敗をトランスクリプトに表示する mod | [plugins/bash-meter](plugins/bash-meter/README.md) |
 | `yosooi` | ターミナルのトランスクリプトをグラデーションのチップと罫線で装い直す mod | [plugins/yosooi](plugins/yosooi/README.md) |
+| `mimamori` | サブエージェントの稼働状況を見守るペインを追加する mod。全エージェントの一覧と、選んだ 1 体の発言・思考・ツール履歴を表示する | [plugins/mimamori](plugins/mimamori/README.md) |
 | `statusline` | ステータスライン用スクリプトとその導入スキル。コンテキスト使用率、費用、レート制限を表示する | [plugins/statusline](plugins/statusline/README.md) |
 | `teire` | ローカル開発環境の手入れのスキル集。default ブランチ以外のローカルブランチと worktree、停止中の Docker コンテナと未使用イメージを一括削除する | [plugins/teire](plugins/teire/README.md) |
+| `kotozute` | 起動中の他の Claude Code セッションへ依頼を送るスキル。相手を一覧から選び、会話を踏まえて組み立てた依頼文を確認のうえ送る | [plugins/kotozute](plugins/kotozute/README.md) |
 
 ## インストール
 
@@ -35,8 +37,10 @@ Claude Code の[プラグインマーケットプレイス](https://code.claude.
 /plugin install buntai@swallowarc-ai-plugins
 /plugin install bash-meter@swallowarc-ai-plugins
 /plugin install yosooi@swallowarc-ai-plugins
+/plugin install mimamori@swallowarc-ai-plugins
 /plugin install statusline@swallowarc-ai-plugins
 /plugin install teire@swallowarc-ai-plugins
+/plugin install kotozute@swallowarc-ai-plugins
 ```
 
 インストール後、収録スキルは `/<プラグイン名>:<スキル名>` で呼び出せる（例：`/kata:design`、`/shoroku:book-summary-html`）。
