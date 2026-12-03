@@ -273,6 +273,26 @@ test('appended rows become the history: words, thinking, calls and their results
   })
 })
 
+test('a row that repeats what was read back adds nothing', async () => {
+  const held = itemsOf([
+    { role: 'user', text: 'Fix it', toolUses: [] },
+    {
+      role: 'assistant',
+      text: '',
+      toolUses: [{ tool_use_id: 't1', tool: 'Bash', input: { command: 'ls' } }],
+    },
+  ])
+  let items = applyBlocks(held, 'user', [{ type: 'text', text: 'Fix it' }], false)
+  items = applyBlocks(
+    items,
+    'assistant',
+    [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'ls' } }],
+    false,
+  )
+
+  expect(items.map(item => item.kind)).toEqual(['task', 'tool'])
+})
+
 test('a saved transcript reads back as the same history', async () => {
   const items = itemsOf([
     { role: 'user', text: 'Fix the failing test', toolUses: [] },
@@ -327,6 +347,7 @@ test('rows are cut and wrapped by terminal cells, wide characters counting two',
     { text: 'hello', tone: 'say' },
     { text: '  ▸ Bash ls', tone: 'tool' },
     { text: '  ✗ Bash: boom', tone: 'error' },
+    { text: '', tone: 'say' },
     { text: '∴ hm', tone: 'think' },
   ])
 })
@@ -360,6 +381,7 @@ test('a run of tool calls is one row, and a call says only what it is about', as
   expect(lines.map(line => line.text)).toEqual([
     'first',
     '  ▸ Read finish/SKILL.md · Bash ×2',
+    '',
     'second',
     '  ▸ SubagentHandback',
   ])

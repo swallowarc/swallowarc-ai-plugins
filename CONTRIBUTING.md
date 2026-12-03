@@ -16,7 +16,9 @@
     ├── bash-meter/                   # Bash の実行時間を表示する mod（スキルなし）
     ├── yosooi/                       # トランスクリプトを装い直す mod（スキルなし）
     ├── mimamori/                     # サブエージェントの見守りペインを追加する mod（スキルなし）
-    └── statusline/                   # ステータスライン用スクリプトと導入スキル（呼び出し名前空間 = statusline）
+    ├── statusline/                   # ステータスライン用スクリプトと導入スキル（呼び出し名前空間 = statusline）
+    ├── teire/                        # ローカル環境の掃除スキル（呼び出し名前空間 = teire）
+    └── kotozute/                     # 他のセッションへ依頼を送るスキル（呼び出し名前空間 = kotozute）
 ```
 
 `bash-meter`、`yosooi`、`mimamori` は mod である。

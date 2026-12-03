@@ -64,7 +64,9 @@ const MARKS: Record<AgentState, { glyph: string; color: string }> = {
 
 const TONES: Record<Tone, { color?: string; dimColor?: boolean }> = {
   say: {},
-  think: { dimColor: true },
+  // An agent's thinking is most of what it says while it works: drawn as
+  // its words are, so the dim rows of calls set the steps apart.
+  think: {},
   task: { dimColor: true },
   tool: { dimColor: true },
   error: { color: 'error' },
@@ -469,7 +471,8 @@ export const register: Register = on => {
   })
 
   // One hook a key, its matcher spelled out so the engine can read which keys
-  // the mod takes. The keys are BINDINGS' own: a test holds the two together.
+  // the mod takes. The keys are BINDINGS' own: a key added there needs its
+  // hook added here by hand, and no test holds the two together.
   on('ui.key', { component: 'Prompt', key: 'down' }, ($, e, next) =>
     press($, 'prompt', 'down', e.meta === true) ? {} : next(e),
   )
@@ -567,9 +570,15 @@ export const register: Register = on => {
                 <Text color="claude">{isSelected ? '▸' : ' '}</Text>
                 {'  '.repeat(depth)}
                 <Text color={mark.color}>{mark.glyph}</Text>{' '}
-                <Text weight="bold" color={hue}>
-                  {row.type}
-                </Text>
+                {isSelected ? (
+                  <Text weight="bold" backgroundColor={hue} color="#101010">
+                    {row.type}
+                  </Text>
+                ) : (
+                  <Text weight="bold" color={hue}>
+                    {row.type}
+                  </Text>
+                )}
                 {row.state === 'waiting' ? ' 待機' : ''}{' '}
                 <Text dimColor>
                   {elapsed(Math.max(at, row.startedAt) - row.startedAt)}

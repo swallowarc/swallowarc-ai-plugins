@@ -640,7 +640,11 @@ export const applyBlocks = (
         if (text !== '') {
           next.push({ kind: 'think', text })
         }
-      } else if (block.type === 'tool_use' && typeof block.id === 'string') {
+      } else if (
+        block.type === 'tool_use' &&
+        typeof block.id === 'string' &&
+        !next.some(one => one.kind === 'tool' && one.id === block.id)
+      ) {
         next.push({
           kind: 'tool',
           id: block.id,
@@ -661,7 +665,9 @@ export const applyBlocks = (
       } else if (block.type === 'text' && typeof block.text === 'string' && !isMeta) {
         const text = block.text.trim().slice(0, SAY_CHARS)
 
-        if (text !== '') {
+        // A history read back from the saved transcript may hold the task
+        // already, when the row that gave it arrives after the reading.
+        if (text !== '' && !next.some(one => one.kind === 'task' && one.text === text)) {
           next.push({ kind: 'task', text })
         }
       }
@@ -813,14 +819,25 @@ export const linesOf = (items: readonly FeedItem[], columns: number): Line[] => 
 
     flush()
 
+    // A step is the agent's words and the calls that follow them: an empty
+    // row parts it from the step before.
+    const last = lines.at(-1)
+
+    if (last !== undefined && (last.tone === 'tool' || last.tone === 'error')) {
+      lines.push({ text: '', tone: 'say' })
+    }
+
     if (item.kind === 'say') {
       for (const text of wrap(item.text, columns)) {
         lines.push({ text, tone: 'say' })
       }
     } else if (item.kind === 'think') {
-      for (const text of capped(wrap(item.text, columns - 2), THINK_LINES)) {
-        lines.push({ text: `∴ ${text}`, tone: 'think' })
-      }
+      // The mark leads the thought once; the rows it runs on to stand under it.
+      const rows = capped(wrap(item.text, columns - 2), THINK_LINES)
+
+      rows.forEach((text, index) => {
+        lines.push({ text: `${index === 0 ? '∴' : ' '} ${text}`, tone: 'think' })
+      })
     } else {
       const rows = capped(wrap(`依頼: ${item.text}`, columns), TASK_LINES)
 
