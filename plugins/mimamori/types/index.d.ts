@@ -15,6 +15,8 @@ export type AgentRow = {
   progress: string
   // The first line of what the agent last said; '' before it says anything.
   headline: string
+  // Which of the heading colors it wears, kept for as long as it is listed.
+  hue: number
   startedAt: number
   endedAt: number | null
   // When a row was last appended to its conversation.

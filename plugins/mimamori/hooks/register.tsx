@@ -4,6 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { AgentRow, AgentState, Feeds } from '../types'
 import {
   BINDINGS,
+  HUES,
   COMMAND_ACTS,
   COMMAND_WORDS,
   applyBlocks,
@@ -39,7 +40,7 @@ const NO_FEEDS: Feeds = {}
 // Change a tag when the value's fields change: it declines what an earlier
 // version stored, which outlives a reload.
 const agents = atom({ plugin: 'mimamori', key: 'agents' } as const, [], {
-  shape: 'agents-3',
+  shape: 'agents-4',
 })
 // The history of every live agent, built from the rows appended to its
 // conversation. An agent that ends leaves it: the pane shows the live ones.
@@ -542,6 +543,7 @@ export const register: Register = on => {
           const hasRule = index > 0
           const room = Math.max(1, share - (hasRule ? 1 : 0))
           const engine = engineOf(row)
+          const hue = HUES[row.hue % HUES.length]
           const mark = MARKS[row.state]
           const isSelected = row.id === chosen.agentId
           const lines = linesOf(histories[row.id] ?? [], columns)
@@ -565,12 +567,14 @@ export const register: Register = on => {
                 <Text color="claude">{isSelected ? '▸' : ' '}</Text>
                 {'  '.repeat(depth)}
                 <Text color={mark.color}>{mark.glyph}</Text>{' '}
-                <Text weight="bold">{row.type}</Text>
+                <Text weight="bold" color={hue}>
+                  {row.type}
+                </Text>
                 {row.state === 'waiting' ? ' 待機' : ''}{' '}
                 <Text dimColor>
                   {elapsed(Math.max(at, row.startedAt) - row.startedAt)}
                 </Text>{' '}
-                {row.description}
+                <Text color={hue}>{row.description}</Text>
                 {engine !== '' && <Text dimColor> · {engine}</Text>}
                 {behind > 0 ? ` ↓あと ${behind} 行` : ''}
               </Text>
@@ -634,7 +638,9 @@ export const register: Register = on => {
           return (
             <Text wrap="truncate-end">
               <Text color={mark.color}>{mark.glyph}</Text>{' '}
-              <Text weight="bold">{row.type}</Text>
+              <Text weight="bold" color={HUES[row.hue % HUES.length]}>
+                {row.type}
+              </Text>
               {row.state === 'waiting' ? ' 待機' : ''}{' '}
               <Text dimColor>{elapsed(Math.max(at, row.startedAt) - row.startedAt)}</Text>{' '}
               {rowText(row)}

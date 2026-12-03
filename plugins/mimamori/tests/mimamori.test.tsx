@@ -4,6 +4,7 @@ import type { Engine } from 'claude-code/testing'
 
 import {
   BINDINGS,
+  HUES,
   COMMAND_ACTS,
   applyBlocks,
   fit,
@@ -52,6 +53,7 @@ const row = (id: string, over: Partial<AgentRow> = {}): AgentRow => ({
   description: `task ${id}`,
   model: '',
   effort: '',
+  hue: 0,
   state: 'running',
   progress: '',
   headline: '',
@@ -163,6 +165,31 @@ test('the rows are split evenly among the live agents, the selected one always s
     '完了 1 · 失敗 1',
   )
   expect(endedLine([row('a')])).toBe('')
+})
+
+test('each live agent wears a color of its own, and keeps it', async () => {
+  const first = mergeRoster([], [snapshot('a'), snapshot('b'), snapshot('c')], T0)
+
+  expect(first.map(one => one.hue)).toEqual([0, 1, 2])
+
+  // One ends: its color is free for the next, and the others keep theirs.
+  const next = mergeRoster(
+    first,
+    [snapshot('a', { status: 'completed' }), snapshot('b'), snapshot('c'), snapshot('d')],
+    T0 + 1,
+  )
+
+  expect(next.map(one => one.hue)).toEqual([0, 1, 2, 0])
+
+  // More agents than colors: they go round again.
+  const many = mergeRoster(
+    [],
+    Array.from({ length: HUES.length + 1 }, (_, index) => snapshot(`n${index}`)),
+    T0,
+  )
+
+  expect(new Set(many.slice(0, HUES.length).map(one => one.hue)).size).toBe(HUES.length)
+  expect(many[HUES.length]?.hue).toBe(0)
 })
 
 test('a model id is shortened for the heading', async () => {

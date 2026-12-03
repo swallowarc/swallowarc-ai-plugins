@@ -4,6 +4,17 @@ import type { AgentRow, AgentState, FeedItem } from '../types'
 
 export const KEPT_AGENTS = 50
 export const KEPT_ITEMS = 200
+// The colors a heading is drawn in, one an agent: told apart at a glance on a
+// dark and on a light terminal, and none the red or green a state is drawn in.
+export const HUES = [
+  '#3fb8d0',
+  '#d18adf',
+  '#d9a441',
+  '#6c9bf5',
+  '#e8825a',
+  '#4fbf9f',
+] as const
+
 // The fewest rows a section of the pane takes: its heading and three below.
 export const SECTION_MIN = 4
 
@@ -281,7 +292,7 @@ export const stateOf = (status: string): AgentState => {
   return status === 'waiting' || status === 'idle' ? 'waiting' : 'running'
 }
 
-export const isLive = (row: AgentRow): boolean =>
+export const isLive = (row: Pick<AgentRow, 'state'>): boolean =>
   row.state === 'running' || row.state === 'waiting'
 
 // The rows after a reading of the engine's list. An agent the engine has
@@ -292,6 +303,16 @@ export const mergeRoster = (
   at: number,
 ): AgentRow[] => {
   const known = new Map(previous.map(row => [row.id, row]))
+  // The colors the live agents wear: a new one takes one that is free.
+  const worn = new Set(
+    snapshots.flatMap(one => {
+      const old = known.get(one.id)
+      const isLiveNow = isLive({ state: stateOf(one.status) })
+
+      return old !== undefined && isLiveNow ? [old.hue] : []
+    }),
+  )
+  let given = previous.length
   const seen = new Set<string>()
   const rows: AgentRow[] = []
 
@@ -304,6 +325,15 @@ export const mergeRoster = (
     const old = known.get(one.id)
     const state = stateOf(one.status)
     const isEnded = state === 'done' || state === 'failed'
+    let hue = old?.hue
+
+    if (hue === undefined) {
+      const free = HUES.findIndex((_, index) => !worn.has(index))
+      // With every color worn, they go round again.
+      hue = free === -1 ? given % HUES.length : free
+      worn.add(hue)
+      given += 1
+    }
     const description = oneLine(one.description, DESCRIPTION_CHARS)
     const label = firstLine(one.label, HEADLINE_CHARS)
 
@@ -319,6 +349,7 @@ export const mergeRoster = (
       progress: label === description ? '' : label,
       headline: old?.headline ?? '',
       startedAt: one.startTime,
+      hue,
       endedAt: isEnded ? (old?.endedAt ?? at) : null,
       lastActiveAt: old?.lastActiveAt ?? one.startTime,
     })
