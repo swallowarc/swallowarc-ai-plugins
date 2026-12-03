@@ -15,8 +15,6 @@ export type AgentRow = {
   endedAt: number | null
   // When a row was last appended to its conversation.
   lastActiveAt: number
-  // True when it said something while another agent was selected.
-  hasUnread: boolean
 }
 
 export type FeedItem =
@@ -35,19 +33,13 @@ export type FeedItem =
       error: string | null
     }
 
-// What the detail section shows: the selected agent's history.
-export type Feed = {
-  agentId: string | null
-  items: FeedItem[]
-  // Why the history could not be read, when it could not.
-  note: string | null
-}
+// Every live agent's history, by agent id.
+export type Feeds = Record<string, FeedItem[]>
 
 export type Selection = {
+  // The section the keys scroll; null while no agent is live.
   agentId: string | null
-  // True while the selection moves by itself to the agent that spoke last.
-  isFollowing: boolean
-  // The first line the detail section shows; null keeps to the newest.
+  // The first line its section shows; null keeps to the newest.
   top: number | null
 }
 
@@ -55,7 +47,7 @@ declare module 'claude-code' {
   interface PluginState {
     mimamori: {
       agents: Shaped<AgentRow[]>
-      feed: Shaped<Feed>
+      feeds: Shaped<Feeds>
       selection: Shaped<Selection>
       // The clock elapsed times are drawn from, ticked while an agent runs.
       now: number

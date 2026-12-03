@@ -4,16 +4,14 @@ import type { AgentRow, AgentState, FeedItem } from '../types'
 
 export const KEPT_AGENTS = 50
 export const KEPT_ITEMS = 200
-// Auto-follow leaves the selected agent only once it has been silent this long.
-export const QUIET_MS = 3_000
+// The fewest rows a section of the pane takes: its heading and three below.
+export const SECTION_MIN = 4
 
 const DESCRIPTION_CHARS = 80
 const HEADLINE_CHARS = 200
 const SAY_CHARS = 4_000
 const SUBJECT_CHARS = 48
 const ERROR_CHARS = 160
-// The most rows the history takes: the pane shows the latest, not all of it.
-export const DETAIL_ROWS = 14
 const TASK_LINES = 3
 const THINK_LINES = 6
 
@@ -62,7 +60,7 @@ export const BINDINGS = [
     key: 'pageup',
     meta: false,
     label: 'PgUp',
-    does: '詳細を古いほうへスクロールする',
+    does: '選択中の履歴を古いほうへスクロールする',
     hint: '',
   },
   {
@@ -71,17 +69,8 @@ export const BINDINGS = [
     key: 'pagedown',
     meta: false,
     label: 'PgDn',
-    does: '詳細を新しいほうへスクロールする',
+    does: '選択中の履歴を新しいほうへスクロールする',
     hint: 'PgUp/PgDn スクロール',
-  },
-  {
-    act: 'follow',
-    site: 'pane',
-    key: 'f',
-    meta: false,
-    label: 'f',
-    does: '自動追従に戻す',
-    hint: 'f 追従',
   },
 ] as const
 
@@ -95,7 +84,6 @@ export const COMMAND_ACTS: Readonly<Record<string, Act>> = {
   prev: 'previous',
   older: 'older',
   newer: 'newer',
-  follow: 'follow',
 }
 
 const COMMANDS = [
@@ -103,8 +91,7 @@ const COMMANDS = [
   ['/mimamori focus', 'ペインにキー操作を渡す（Esc でプロンプトへ戻る）'],
   ['/mimamori keys', 'この一覧を表示する'],
   ['/mimamori next', '次のエージェントを選ぶ（prev で前へ）'],
-  ['/mimamori older', '詳細を古いほうへスクロールする（newer で新しいほうへ）'],
-  ['/mimamori follow', '自動追従に戻す'],
+  ['/mimamori older', '選択中の履歴を古いほうへスクロールする（newer で新しいほうへ）'],
 ] as const
 
 export const COMMAND_WORDS = ['keys', 'focus', ...Object.keys(COMMAND_ACTS)]
@@ -318,7 +305,6 @@ export const mergeRoster = (
       startedAt: one.startTime,
       endedAt: isEnded ? (old?.endedAt ?? at) : null,
       lastActiveAt: old?.lastActiveAt ?? one.startTime,
-      hasUnread: old?.hasUnread ?? false,
     })
   }
 
@@ -413,61 +399,64 @@ export const ordered = (rows: readonly AgentRow[]): Entry[] => {
   return entries
 }
 
-export type Folded = { shown: Entry[]; hiddenEnded: number; hiddenLive: number }
+export type Section = { entry: Entry; room: number }
+export type Sections = { shown: Section[]; hiddenLive: number }
 
-// Fits the list into `room` rows, one of them the count of what is left out:
-// ended agents go first, from the bottom, and the selected one never goes.
-export const fold = (
-  entries: readonly Entry[],
-  room: number,
+// Splits `rows` rows evenly among the live agents, a section each: a heading
+// and `room` rows of history. When they are too many for SECTION_MIN rows
+// each, the first ones show, one row counts the rest, and the selected one
+// is never among the rest.
+export const sectionsOf = (
+  live: readonly Entry[],
+  rows: number,
   selectedId: string | null,
-): Folded => {
-  if (entries.length <= room) {
-    return { shown: [...entries], hiddenEnded: 0, hiddenLive: 0 }
+): Sections => {
+  if (live.length === 0) {
+    return { shown: [], hiddenLive: 0 }
   }
 
-  const budget = Math.max(1, room - 1)
-  const kept = entries.map(() => true)
-  let count = entries.length
+  let kept = [...live]
+  const fits = Math.max(1, Math.floor(rows / SECTION_MIN))
 
-  for (const mayDropLive of [false, true]) {
-    for (let index = entries.length - 1; index >= 0 && count > budget; index -= 1) {
-      const entry = entries[index]
+  if (live.length > fits) {
+    // One row goes to the count of those left out.
+    const count = Math.max(1, Math.floor((rows - 1) / SECTION_MIN))
+    const ids = new Set(live.slice(0, count).map(entry => entry.row.id))
 
-      if (
-        entry !== undefined &&
-        kept[index] === true &&
-        entry.row.id !== selectedId &&
-        (mayDropLive || !isLive(entry.row))
-      ) {
-        kept[index] = false
-        count -= 1
+    if (selectedId !== null && !ids.has(selectedId)) {
+      const last = live[count - 1]
+
+      if (last !== undefined && live.some(entry => entry.row.id === selectedId)) {
+        ids.delete(last.row.id)
+        ids.add(selectedId)
       }
     }
+
+    kept = live.filter(entry => ids.has(entry.row.id))
   }
 
-  const hidden = entries.filter((_, index) => kept[index] !== true)
+  const hiddenLive = live.length - kept.length
+  const available = rows - (hiddenLive > 0 ? 1 : 0)
+  const share = Math.floor(available / kept.length)
+  const spare = available - share * kept.length
 
   return {
-    shown: entries.filter((_, index) => kept[index] === true),
-    hiddenEnded: hidden.filter(entry => !isLive(entry.row)).length,
-    hiddenLive: hidden.filter(entry => isLive(entry.row)).length,
+    shown: kept.map((entry, index) => ({
+      entry,
+      room: Math.max(1, share - 1 + (index < spare ? 1 : 0)),
+    })),
+    hiddenLive,
   }
 }
 
-// `… 3 件完了`, or with live agents left out `… 2 件稼働中 · 3 件完了`.
-export const foldedLine = (folded: Folded): string => {
-  const parts: string[] = []
+// `完了 3 · 失敗 1`: the agents that ended, which the pane no longer shows.
+export const endedLine = (rows: readonly AgentRow[]): string => {
+  const done = rows.filter(row => row.state === 'done').length
+  const failed = rows.filter(row => row.state === 'failed').length
 
-  if (folded.hiddenLive > 0) {
-    parts.push(`${folded.hiddenLive} 件稼働中`)
-  }
-
-  if (folded.hiddenEnded > 0) {
-    parts.push(`${folded.hiddenEnded} 件完了`)
-  }
-
-  return parts.length === 0 ? '' : `… ${parts.join(' · ')}`
+  return [done > 0 ? `完了 ${done}` : '', failed > 0 ? `失敗 ${failed}` : '']
+    .filter(part => part !== '')
+    .join(' · ')
 }
 
 // What a row says of its agent: the engine's summary, else what it last
@@ -476,49 +465,6 @@ export const rowText = (row: AgentRow): string =>
   row.progress || row.headline || row.description
 
 // ----------------------------------------------------------- selection
-
-// Whom auto-follow shows: the live agent that spoke last. It leaves the
-// current one only when that one has ended or been silent for QUIET_MS.
-export const followTarget = (
-  rows: readonly AgentRow[],
-  currentId: string | null,
-  at: number,
-): string | null => {
-  const live = rows.filter(isLive)
-  const pool = live.length > 0 ? live : rows
-  const [first, ...rest] = pool
-
-  if (first === undefined) {
-    return null
-  }
-
-  const latest = rest.reduce(
-    (best, row) =>
-      row.lastActiveAt > best.lastActiveAt ||
-      (row.lastActiveAt === best.lastActiveAt && row.startedAt > best.startedAt)
-        ? row
-        : best,
-    first,
-  )
-  const current = rows.find(row => row.id === currentId)
-
-  if (current === undefined || latest.id === current.id) {
-    return latest.id
-  }
-
-  if (isLive(current)) {
-    const isQuiet = at - current.lastActiveAt >= QUIET_MS
-
-    return isQuiet && latest.lastActiveAt > current.lastActiveAt
-      ? latest.id
-      : current.id
-  }
-
-  // The current one has ended: any live agent takes its place.
-  return isLive(latest) || latest.lastActiveAt > current.lastActiveAt
-    ? latest.id
-    : current.id
-}
 
 // The agent `delta` rows from the current one in display order, wrapping.
 export const stepSelection = (

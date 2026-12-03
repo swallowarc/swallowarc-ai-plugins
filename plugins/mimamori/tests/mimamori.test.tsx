@@ -5,16 +5,14 @@ import type { Engine } from 'claude-code/testing'
 import {
   BINDINGS,
   COMMAND_ACTS,
-  QUIET_MS,
   applyBlocks,
   fit,
-  fold,
-  foldedLine,
-  followTarget,
   hintLine,
   itemsOf,
   keysHelp,
+  endedLine,
   linesOf,
+  sectionsOf,
   subjectOf,
   mergeRoster,
   ordered,
@@ -57,7 +55,6 @@ const row = (id: string, over: Partial<AgentRow> = {}): AgentRow => ({
   startedAt: T0,
   endedAt: null,
   lastActiveAt: T0,
-  hasUnread: false,
   ...over,
 })
 
@@ -136,45 +133,33 @@ test('the list is a tree: live trees first, then the latest to end', async () =>
   expect(entries.map(entry => entry.depth)).toEqual([0, 1, 0, 1, 2, 1, 0, 0, 0])
 })
 
-test('a list too long folds its ended agents first and keeps the selected one', async () => {
-  const entries = ordered([
+test('the rows are split evenly among the live agents, the selected one always shown', async () => {
+  const live = ordered([
     row('a'),
     row('b', { startedAt: T0 + 1 }),
-    row('x', { state: 'done', endedAt: T0 + 3 }),
-    row('y', { state: 'done', endedAt: T0 + 2 }),
-    row('z', { state: 'done', endedAt: T0 + 1 }),
+    row('c', { startedAt: T0 + 2 }),
   ])
 
-  expect(fold(entries, 5, null).shown.length).toBe(5)
+  expect(sectionsOf([], 20, null)).toEqual({ shown: [], hiddenLive: 0 })
 
-  const folded = fold(entries, 4, 'z')
+  // A heading each, and the rows left over go to the first ones.
+  const even = sectionsOf(live, 20, 'a')
 
-  expect(idsOf(folded.shown)).toEqual(['a', 'b', 'z'])
-  expect(foldedLine(folded)).toBe('… 2 件完了')
+  expect(idsOf(even.shown.map(one => one.entry))).toEqual(['a', 'b', 'c'])
+  expect(even.shown.map(one => one.room)).toEqual([6, 6, 5])
+  expect(even.hiddenLive).toBe(0)
 
-  const tight = fold(entries, 2, null)
+  // Too many for four rows each: one row counts the rest.
+  const tight = sectionsOf(live, 9, 'c')
 
-  expect(idsOf(tight.shown)).toEqual(['a'])
-  expect(foldedLine(tight)).toBe('… 1 件稼働中 · 3 件完了')
-})
+  expect(idsOf(tight.shown.map(one => one.entry))).toEqual(['a', 'c'])
+  expect(tight.shown.map(one => one.room)).toEqual([3, 3])
+  expect(tight.hiddenLive).toBe(1)
 
-test('auto-follow leaves the current agent only once it is quiet or ended', async () => {
-  const at = T0 + 10_000
-  const busy = row('busy', { lastActiveAt: at - 500 })
-  const quiet = row('quiet', { lastActiveAt: at - QUIET_MS })
-  const fresh = row('fresh', { lastActiveAt: at - 100 })
-
-  expect(followTarget([], null, at)).toBe(null)
-  expect(followTarget([busy, fresh], null, at)).toBe('fresh')
-  // Two speaking at once: the one on screen stays.
-  expect(followTarget([busy, fresh], 'busy', at)).toBe('busy')
-  expect(followTarget([quiet, fresh], 'quiet', at)).toBe('fresh')
-
-  const ended = row('ended', { state: 'done', endedAt: at, lastActiveAt: at })
-
-  expect(followTarget([ended, quiet], 'ended', at)).toBe('quiet')
-  // With none live, the last to speak.
-  expect(followTarget([ended, row('older', { state: 'done' })], null, at)).toBe('ended')
+  expect(endedLine([row('a'), row('x', { state: 'done' }), row('y', { state: 'failed' })])).toBe(
+    '完了 1 · 失敗 1',
+  )
+  expect(endedLine([row('a')])).toBe('')
 })
 
 test('stepping the selection wraps in display order', async () => {
@@ -506,7 +491,7 @@ const ask = async (
   return ran.text ?? ''
 }
 
-test('an agent that speaks is listed, and its words show beneath', async ($, on) => {
+test('the live agents show at once, each with its words beneath', async ($, on) => {
   const w = world(on)
 
   expect((await textsOf($)).join('\n')).toContain('サブエージェントはまだいません。')
@@ -526,22 +511,53 @@ test('an agent that speaks is listed, and its words show beneath', async ($, on)
   await append($, w, 'lead', 'user', [
     { type: 'tool_result', tool_use_id: 't1', content: '4 matches' },
   ])
+  await append($, w, 'kid', 'assistant', say('middleware read.'))
 
   const texts = await textsOf($)
   const all = texts.join('\n')
 
-  // The list: the lead selected, its latest words as its progress; the
-  // child a level in.
-  expect(texts.some(text => /^▸● Explore [\dms]+ session\.ts validates twice\./.test(text))).toBe(true)
+  // A heading each: the first one selected, and only it; the child a level in.
+  expect(texts.some(text => /^▸● Explore [\dms]+ survey auth/.test(text))).toBe(true)
   expect(texts.some(text => /^ {3}● general-purpose [\dms]+ read middleware/.test(text))).toBe(true)
-  // The detail: the task, the thinking, the words and the call, not its result.
-  expect(all).toContain('── Explore survey auth [追従]')
+  // (The mark is a Text of its own inside the heading: count the headings.)
+  expect(texts.filter(text => /^▸./.test(text)).length).toBe(1)
+  // Under each, its own history: the words and the call, not the result.
   expect(all).toContain('依頼: Survey the auth code')
   expect(all).toContain('∴ Start with the middleware.')
   expect(all).toContain('Next the callers.')
   expect(all).toContain('  ▸ Grep validate(')
   expect(all).not.toContain('4 matches')
+  expect(all).toContain('middleware read.')
   expect(all).toContain('Option+↑ Option+↓ 切替 · /mimamori keys で一覧')
+})
+
+test('an agent that ends leaves the pane, and is only counted', async ($, on) => {
+  const w = world(on)
+  w.listed = [snapshot('a'), snapshot('b', { startTime: T0 + 1 })]
+  await append($, w, 'a', 'assistant', say('alpha speaks'))
+  await append($, w, 'b', 'assistant', say('beta speaks'))
+
+  w.listed = [snapshot('a', { status: 'completed' }), snapshot('b', { startTime: T0 + 1 })]
+  await ask($, w, 'next')
+
+  let all = (await textsOf($)).join('\n')
+
+  expect(all).not.toContain('alpha speaks')
+  expect(all).toContain('beta speaks')
+  expect(all).toContain('完了 1')
+  // The selection moved to one still live.
+  expect(all).toContain('▸● general-purpose')
+
+  w.listed = [
+    snapshot('a', { status: 'completed' }),
+    snapshot('b', { status: 'failed', startTime: T0 + 1 }),
+  ]
+  await ask($, w, 'next')
+  all = (await textsOf($)).join('\n')
+
+  expect(all).toContain('稼働中のサブエージェントはいません。')
+  expect(all).toContain('完了 1 · 失敗 1')
+  expect(all).not.toContain('beta speaks')
 })
 
 test('an agent waiting is told from one running', async ($, on) => {
@@ -552,62 +568,32 @@ test('an agent waiting is told from one running', async ($, on) => {
   expect((await textsOf($)).some(text => /◐ Plan 待機/.test(text))).toBe(true)
 })
 
-test('a key picks another agent and holds it until follow is asked back', async ($, on) => {
+test('a key moves the selection among the live agents', async ($, on) => {
   const w = world(on)
   w.listed = [snapshot('a'), snapshot('b', { startTime: T0 + 1 })]
   await append($, w, 'a', 'assistant', say('alpha speaks'))
 
-  expect(await ask($, w, 'next')).toBe('mimamori: general-purpose task b [固定]')
+  const selected = async (): Promise<string[]> =>
+    (await textsOf($)).filter(text => /^▸./.test(text))
 
-  let all = (await textsOf($)).join('\n')
-
-  expect(all).toContain('── general-purpose task b [固定]')
+  expect((await selected()).join()).toContain('task a')
+  expect(await ask($, w, 'next')).toBe('mimamori: general-purpose task b')
+  expect((await selected()).join()).toContain('task b')
   // It still runs and has said nothing.
-  expect(all).toContain('（まだ発言はありません）')
+  expect((await textsOf($)).join('\n')).toContain('（まだ発言はありません）')
 
-  // The other one speaks long after: the choice made by hand holds, and the
-  // row is marked unread.
-  await w.clock.advance(QUIET_MS * 2)
+  // The other one speaking does not move the selection.
   await append($, w, 'a', 'assistant', say('alpha again'))
 
-  const texts = await textsOf($)
-
-  expect(texts.join('\n')).toContain('── general-purpose task b [固定]')
-  expect(texts.some(text => text.startsWith('•● general-purpose'))).toBe(true)
-
-  await ask($, w, 'follow')
-  all = (await textsOf($)).join('\n')
-
-  expect(all).toContain('── general-purpose task a [追従]')
-  expect(all).toContain('alpha again')
-
-  await ask($, w, 'prev')
-
-  expect((await textsOf($)).join('\n')).toContain('── general-purpose task b [固定]')
-})
-
-test('auto-follow moves to the agent that speaks once the shown one is quiet', async ($, on) => {
-  const w = world(on)
-  w.listed = [snapshot('a'), snapshot('b', { startTime: T0 + 1 })]
-  await append($, w, 'a', 'assistant', say('alpha speaks'))
-  await append($, w, 'b', 'assistant', say('beta interrupts'))
-
-  expect((await textsOf($)).join('\n')).toContain('── general-purpose task a [追従]')
-
-  await w.clock.advance(QUIET_MS)
-  await append($, w, 'b', 'assistant', say('beta goes on'))
-
-  const all = (await textsOf($)).join('\n')
-
-  expect(all).toContain('── general-purpose task b [追従]')
-  expect(all).toContain('beta interrupts')
-  expect(all).toContain('beta goes on')
+  expect((await selected()).length).toBe(1)
+  expect((await selected()).join()).toContain('task b')
+  expect(await ask($, w, 'prev')).toBe('mimamori: general-purpose task a')
 })
 
 test('every act a key is bound to can be asked by name', async ($, on) => {
   const w = world(on)
 
-  expect(await ask($, w, 'next')).toBe('mimamori: サブエージェントはまだいません。')
+  expect(await ask($, w, 'next')).toBe('mimamori: 稼働中のサブエージェントはいません。')
 
   w.listed = [snapshot('a')]
   await append($, w, 'a', 'assistant', say('hello'))
@@ -643,7 +629,7 @@ test('page keys scroll the history back and forth', async ($, on) => {
   expect(texts).not.toContain('line 40')
   expect(texts).toContain('line 20')
   expect(texts.join('\n')).toContain('↓あと')
-  expect(texts).toContain('↑↓ 切替 · PgUp/PgDn スクロール · f 追従 · Esc 戻る')
+  expect(texts).toContain('↑↓ 切替 · PgUp/PgDn スクロール · Esc 戻る')
 
   // A row appended while scrolled back does not move the window.
   await append($, w, 'a', 'assistant', say('line 41'))
@@ -675,7 +661,7 @@ test('the band lists the live agents while no pane shows them', async ($, on) =>
   const texts = await textsOf($, BAND)
 
   expect(texts.some(text => /● Explore [\dms]+ reading the middleware/.test(text))).toBe(true)
-  expect(texts.join('\n')).toContain('1 件完了 · /mimamori で詳細 · /mimamori keys')
+  expect(texts.join('\n')).toContain('完了 1 · /mimamori で詳細 · /mimamori keys')
 
   // Once the pane is placed the band is the engine's again.
   w.isPanePlaced = true
@@ -701,16 +687,50 @@ test('the command opens and closes the pane, and prints the keys', async ($, on)
   expect(w.isPanePlaced).toBe(true)
 })
 
-test('an agent whose history cannot be read says so, and still lists', async ($, on) => {
+test('a pane only a spawn opened closes once no agent is live; one asked for stays', async ($, on) => {
   const w = world(on)
-  w.listed = [snapshot('a', { type: 'Explore', status: 'completed' })]
+  on('agent.spawn', () => ({ model: 'm', agentId: 'a' }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+
+  const spawn = async (): Promise<void> => {
+    await $.agent.spawn({ prompt: 'p', description: 'd', subagentType: 'general-purpose' } as never)
+    await w.clock.settle()
+  }
+  const complete = async (): Promise<void> => {
+    await $.turn.complete({
+      answer: 'done',
+      durationMs: 1,
+      isAborted: false,
+      turnId: 't',
+      agentId: 'a',
+      reason: 'answer',
+    } as never)
+    await w.clock.settle()
+  }
+
+  w.listed = [snapshot('a')]
+  await spawn()
+
+  expect(w.isPanePlaced).toBe(true)
+
+  // A turn of its own ending while it still runs closes nothing.
+  await complete()
+
+  expect(w.isPanePlaced).toBe(true)
+
+  w.listed = [snapshot('a', { status: 'completed' })]
+  await complete()
+
+  expect(w.isPanePlaced).toBe(false)
+
+  // Opened by the command, it outlives the agents.
   await $.command.run({ command: 'mimamori', args: '' } as never)
-  await w.clock.settle()
+  w.listed = [snapshot('a', { status: 'completed' }), snapshot('b')]
+  await spawn()
+  w.listed = [snapshot('a', { status: 'completed' }), snapshot('b', { status: 'completed' })]
+  await complete()
 
-  const all = (await textsOf($)).join('\n')
-
-  expect(all).toContain('✓ Explore')
-  expect(all).toContain('履歴を読めません')
+  expect(w.isPanePlaced).toBe(true)
 })
 
 test('a history the session saved is read back for an agent first looked at', async ($, on) => {
