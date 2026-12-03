@@ -405,7 +405,8 @@ test('the key list and the hint line are made from the bindings', async () => {
   }
 
   expect(help).toContain('/mimamori keys')
-  expect(hintLine(false)).toContain('Option+↓')
+  expect(hintLine(false)).toContain('Option+↑↓ 切替')
+  expect(hintLine(false)).toContain('Option+PgUp/PgDn')
   expect(hintLine(false)).toContain('/mimamori keys')
   expect(hintLine(true)).toContain('PgUp/PgDn')
   expect(hintLine(true)).toContain('Esc')
@@ -598,7 +599,7 @@ test('the live agents show at once, each with its words beneath', async ($, on) 
   expect(all).toContain('  ▸ Grep validate(')
   expect(all).not.toContain('4 matches')
   expect(all).toContain('middleware read.')
-  expect(all).toContain('Option+↑ Option+↓ 切替 · /mimamori keys で一覧')
+  expect(all).toContain('Option+↑↓ 切替 · Option+PgUp/PgDn スクロール · /mimamori keys')
 })
 
 test('an agent that ends leaves the pane, and is only counted', async ($, on) => {

@@ -479,6 +479,12 @@ export const register: Register = on => {
   on('ui.key', { component: 'Prompt', key: 'up' }, ($, e, next) =>
     press($, 'prompt', 'up', e.meta === true) ? {} : next(e),
   )
+  on('ui.key', { component: 'Prompt', key: 'pageup' }, ($, e, next) =>
+    press($, 'prompt', 'pageup', e.meta === true) ? {} : next(e),
+  )
+  on('ui.key', { component: 'Prompt', key: 'pagedown' }, ($, e, next) =>
+    press($, 'prompt', 'pagedown', e.meta === true) ? {} : next(e),
+  )
   on('ui.key', { component: 'Pane', requestId: 'mimamori', key: 'down' }, ($, e, next) =>
     press($, 'pane', 'down', e.meta === true) ? {} : next(e),
   )

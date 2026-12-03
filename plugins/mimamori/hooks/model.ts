@@ -36,7 +36,7 @@ export const BINDINGS = [
     meta: true,
     label: 'Option+↓',
     does: '次のエージェントを選ぶ',
-    hint: '',
+    hint: 'Option+↑↓ 切替',
   },
   {
     act: 'previous',
@@ -46,6 +46,26 @@ export const BINDINGS = [
     label: 'Option+↑',
     does: '前のエージェントを選ぶ',
     hint: '',
+  },
+  // The page keys alone are the transcript's at the prompt: with Option
+  // they scroll the selected section.
+  {
+    act: 'older',
+    site: 'prompt',
+    key: 'pageup',
+    meta: true,
+    label: 'Option+PgUp',
+    does: '選択中の履歴を古いほうへスクロールする',
+    hint: '',
+  },
+  {
+    act: 'newer',
+    site: 'prompt',
+    key: 'pagedown',
+    meta: true,
+    label: 'Option+PgDn',
+    does: '選択中の履歴を新しいほうへスクロールする',
+    hint: 'Option+PgUp/PgDn スクロール',
   },
   {
     act: 'previous',
@@ -111,7 +131,7 @@ export const COMMAND_WORDS = ['keys', 'focus', ...Object.keys(COMMAND_ACTS)]
 export const keysHelp = (): string => {
   const rows = (site: Binding['site']): string[] =>
     BINDINGS.filter(one => one.site === site).map(
-      one => `  ${one.label.padEnd(10)}${one.does}`,
+      one => `  ${one.label.padEnd(13)}${one.does}`,
     )
 
   return [
@@ -122,7 +142,7 @@ export const keysHelp = (): string => {
     '',
     'ペインにフォーカスがあるとき',
     ...rows('pane'),
-    `  ${'Esc'.padEnd(10)}プロンプトへ戻る`,
+    `  ${'Esc'.padEnd(13)}プロンプトへ戻る`,
     '',
     'コマンド',
     ...COMMANDS.map(([name, does]) => `  ${name.padEnd(17)}${does}`),
@@ -131,20 +151,11 @@ export const keysHelp = (): string => {
 
 // The pane's last row: the keys that work where the keyboard is now.
 export const hintLine = (isFocused: boolean): string => {
-  if (isFocused) {
-    const hints = BINDINGS.filter(
-      one => one.site === 'pane' && one.hint !== '',
-    ).map(one => one.hint)
+  const hints = BINDINGS.filter(
+    one => one.site === (isFocused ? 'pane' : 'prompt') && one.hint !== '',
+  ).map(one => one.hint)
 
-    return [...hints, 'Esc 戻る'].join(' · ')
-  }
-
-  const [next, previous] = [
-    BINDINGS.find(one => one.site === 'prompt' && one.act === 'next'),
-    BINDINGS.find(one => one.site === 'prompt' && one.act === 'previous'),
-  ]
-
-  return `${previous?.label ?? ''} ${next?.label ?? ''} 切替 · /mimamori keys で一覧`
+  return [...hints, isFocused ? 'Esc 戻る' : '/mimamori keys'].join(' · ')
 }
 
 // ---------------------------------------------------------------- text

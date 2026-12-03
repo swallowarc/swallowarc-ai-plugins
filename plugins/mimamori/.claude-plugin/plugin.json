@@ -2,7 +2,7 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin.json",
   "name": "mimamori",
   "displayName": "mimamori - Subagent Watch Pane",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "サブエージェントの稼働状況を見守るペインを追加する mod。稼働中の全エージェントをペインの等分割で同時に並べ、それぞれの発言・思考・ツール呼び出しの要約を表示する。/mimamori で開閉し、/mimamori keys でキー操作を表示する。",
   "author": {
     "name": "mjkt"
