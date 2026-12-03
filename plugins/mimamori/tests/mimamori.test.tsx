@@ -12,6 +12,7 @@ import {
   keysHelp,
   endedLine,
   linesOf,
+  modelName,
   sectionsOf,
   subjectOf,
   mergeRoster,
@@ -49,6 +50,8 @@ const row = (id: string, over: Partial<AgentRow> = {}): AgentRow => ({
   parentId: null,
   type: 'general-purpose',
   description: `task ${id}`,
+  model: '',
+  effort: '',
   state: 'running',
   progress: '',
   headline: '',
@@ -160,6 +163,14 @@ test('the rows are split evenly among the live agents, the selected one always s
     '完了 1 · 失敗 1',
   )
   expect(endedLine([row('a')])).toBe('')
+})
+
+test('a model id is shortened for the heading', async () => {
+  expect(modelName('claude-opus-5-5-20260101')).toBe('opus-5-5')
+  expect(modelName('us.anthropic.claude-sonnet-5-5')).toBe('sonnet-5-5')
+  expect(modelName('claude-fable-5-2[1m]')).toBe('fable-5-2')
+  expect(modelName('haiku')).toBe('haiku')
+  expect(modelName(undefined)).toBe('')
 })
 
 test('stepping the selection wraps in display order', async () => {
@@ -497,7 +508,12 @@ test('the live agents show at once, each with its words beneath', async ($, on) 
   expect((await textsOf($)).join('\n')).toContain('サブエージェントはまだいません。')
 
   w.listed = [
-    snapshot('lead', { type: 'Explore', description: 'survey auth' }),
+    snapshot('lead', {
+      type: 'Explore',
+      description: 'survey auth',
+      model: 'claude-haiku-5-5-20260101',
+      effort: 'low',
+    }),
     snapshot('kid', { parentId: 'lead', description: 'read middleware', startTime: T0 + 1 }),
   ]
   await append($, w, 'lead', 'user', say('Survey the auth code'))
@@ -521,6 +537,11 @@ test('the live agents show at once, each with its words beneath', async ($, on) 
   expect(texts.some(text => /^ {3}● general-purpose [\dms]+ read middleware/.test(text))).toBe(true)
   // (The mark is a Text of its own inside the heading: count the headings.)
   expect(texts.filter(text => /^▸./.test(text)).length).toBe(1)
+  // The heading names the model and the effort where the engine does, and a
+  // rule parts the second section from the first.
+  expect(texts.some(text => /^▸● Explore .* survey auth · haiku-5-5 · low$/.test(text))).toBe(true)
+  expect(texts.some(text => /read middleware$/.test(text))).toBe(true)
+  expect(texts.filter(text => /^─+$/.test(text)).length).toBe(1)
   // Under each, its own history: the words and the call, not the result.
   expect(all).toContain('依頼: Survey the auth code')
   expect(all).toContain('∴ Start with the middleware.')

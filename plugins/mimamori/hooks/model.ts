@@ -253,7 +253,21 @@ export type AgentSnapshot = {
   status: string
   label: string
   startTime: number
+  model?: string
+  effort?: string | number
 }
+
+// A model id as the heading shows it: `claude-opus-5-5-20260101` is `opus-5-5`.
+export const modelName = (id: string | undefined): string =>
+  (id ?? '')
+    .replace(/^.*\//, '')
+    .replace(/^([a-z]+\.)*claude-/, '')
+    .replace(/-\d{8}.*$/, '')
+    .replace(/\[.*\]$/, '')
+
+// `opus-5-5 · high`: what the heading says after the task; '' with neither.
+export const engineOf = (row: Pick<AgentRow, 'model' | 'effort'>): string =>
+  [row.model, row.effort].filter(part => part !== '').join(' · ')
 
 export const stateOf = (status: string): AgentState => {
   if (status === 'completed') {
@@ -298,6 +312,8 @@ export const mergeRoster = (
       parentId: one.parentId ?? null,
       type: one.type,
       description,
+      model: modelName(one.model),
+      effort: one.effort === undefined ? '' : String(one.effort),
       state,
       // Without a summary of its own the engine's label is the description.
       progress: label === description ? '' : label,

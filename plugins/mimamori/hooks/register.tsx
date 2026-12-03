@@ -9,6 +9,7 @@ import {
   applyBlocks,
   elapsed,
   endedLine,
+  engineOf,
   headlineOf,
   hintLine,
   isLive,
@@ -38,7 +39,7 @@ const NO_FEEDS: Feeds = {}
 // Change a tag when the value's fields change: it declines what an earlier
 // version stored, which outlives a reload.
 const agents = atom({ plugin: 'mimamori', key: 'agents' } as const, [], {
-  shape: 'agents-2',
+  shape: 'agents-3',
 })
 // The history of every live agent, built from the rows appended to its
 // conversation. An agent that ends leaves it: the pane shows the live ones.
@@ -535,8 +536,12 @@ export const register: Register = on => {
 
     return (
       <Box flexDirection="column">
-        {shown.map(({ entry, room }) => {
+        {shown.map(({ entry, room: share }, index) => {
           const { row, depth } = entry
+          // A rule parts it from the section above, out of its own rows.
+          const hasRule = index > 0
+          const room = Math.max(1, share - (hasRule ? 1 : 0))
+          const engine = engineOf(row)
           const mark = MARKS[row.state]
           const isSelected = row.id === chosen.agentId
           const lines = linesOf(histories[row.id] ?? [], columns)
@@ -555,6 +560,7 @@ export const register: Register = on => {
 
           return (
             <Box flexDirection="column">
+              {hasRule && <Text dimColor>{'─'.repeat(columns)}</Text>}
               <Text wrap="truncate-end">
                 <Text color="claude">{isSelected ? '▸' : ' '}</Text>
                 {'  '.repeat(depth)}
@@ -565,6 +571,7 @@ export const register: Register = on => {
                   {elapsed(Math.max(at, row.startedAt) - row.startedAt)}
                 </Text>{' '}
                 {row.description}
+                {engine !== '' && <Text dimColor> · {engine}</Text>}
                 {behind > 0 ? ` ↓あと ${behind} 行` : ''}
               </Text>
               {body.length === 0 && <Text dimColor>（まだ発言はありません）</Text>}

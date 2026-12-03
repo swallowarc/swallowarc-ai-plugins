@@ -6,6 +6,10 @@ export type AgentRow = {
   parentId: string | null
   type: string
   description: string
+  // The model it runs on, shortened, and the effort set for it; '' where the
+  // engine names none (an agent that takes the session's effort names none).
+  model: string
+  effort: string
   state: AgentState
   // The engine's progress summary, one line; '' while it has none of its own.
   progress: string
