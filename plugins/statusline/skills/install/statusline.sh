@@ -1,6 +1,6 @@
 #!/bin/sh
 # Claude Code status line: directory, git branch, model, effort,
-# context window (bar, percent, tokens), session cost, rate limits.
+# context window (bar, percent of the auto-compact window, tokens), session cost, rate limits.
 # Reads the status line JSON on stdin. Any figure the JSON lacks is left out.
 
 input=$(cat)
@@ -11,7 +11,6 @@ model_name=\(.model.display_name // "")
 effort_level=\(.effort.level // "")
 used=\(.context_window.used_percentage // "")
 tokens=\(.context_window.total_input_tokens // "")
-window=\(.context_window.context_window_size // "")
 cost=\(.cost.total_cost_usd // "")
 five=\(.rate_limits.five_hour.used_percentage // "")
 seven=\(.rate_limits.seven_day.used_percentage // "")
@@ -62,9 +61,7 @@ if [ -n "$used" ]; then
   bar_off=$(printf '%*s' "$((10 - filled))" '' | sed 's/ /░/g')
   out="${out}${sep}${esc}[${color}m${bar_on}${reset}${dim}${bar_off}${reset} ${esc}[${color}m${used_int}%${reset}"
 
-  if [ -n "$tokens" ] && [ -n "$window" ]; then
-    out="${out} ${dim}$(compact "$tokens")/$(compact "$window")${reset}"
-  fi
+  [ -n "$tokens" ] && out="${out} ${dim}$(compact "$tokens")${reset}"
 fi
 
 if [ -n "$cost" ]; then
