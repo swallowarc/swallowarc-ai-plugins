@@ -34,7 +34,7 @@
     {
       "name": "mimamori",
       "source": "./plugins/mimamori",
-      "description": "サブエージェントの稼働状況を見守るペインを追加する mod。稼働中の全エージェントをペインの等分割で同時に並べ、それぞれの発言・思考・ツール呼び出しの要約を表示する。/mimamori で開閉し、/mimamori keys でキー操作を表示する。"
+      "description": "サブエージェントの稼働状況を見守るペインを追加する mod。稼働中の全エージェントをペインの等分割で同時に並べ、それぞれがいま待っているもの、発言・思考、ツール呼び出しを表示する。/mimamori で開閉し、/mimamori keys でキー操作を表示する。"
     },
     {
       "name": "statusline",

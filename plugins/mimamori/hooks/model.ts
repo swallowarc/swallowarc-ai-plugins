@@ -15,15 +15,16 @@ export const HUES = [
   '#4fbf9f',
 ] as const
 
-// The fewest rows a section of the pane takes: its heading and three below.
-export const SECTION_MIN = 4
+// The fewest rows a section of the pane takes: its heading, the row that says
+// what it waits on, and three of history.
+export const SECTION_MIN = 5
 
 const DESCRIPTION_CHARS = 80
 const HEADLINE_CHARS = 200
 const SAY_CHARS = 4_000
-const SUBJECT_CHARS = 48
+// A call has a row to itself, cut to the pane's width where it is drawn.
+const SUBJECT_CHARS = 160
 const ERROR_CHARS = 160
-const TASK_LINES = 3
 const THINK_LINES = 6
 
 // Every key the mod takes. The hooks, the pane's hint line and
@@ -770,34 +771,122 @@ const capped = (rows: string[], limit: number): string[] =>
 
 type ToolItem = Extract<FeedItem, { kind: 'tool' }>
 
-// A run of calls as one row: `▸ Read finish/SKILL.md · Bash ×2`. A tool
-// called once shows what it was about, one called more its count.
-const callsLine = (calls: readonly ToolItem[]): string => {
-  const names: string[] = []
+// The tools that only look: a run of calls to one of them is one row. Any
+// other tool, one the mod does not know among them, has a row a call.
+const FOLDED: ReadonlySet<string> = new Set([
+  'Read',
+  'Grep',
+  'Glob',
+  'WebFetch',
+  'WebSearch',
+])
+const IN_FLIGHT = ' …実行中'
+
+// Calls to one tool as one row: `▸ Read loader/kind.go, loader/loader.go, +4`.
+// As many of their subjects as the row holds, then the count of the rest; a
+// call still in flight marks the row's end.
+const callsLine = (calls: readonly ToolItem[], columns: number): string => {
+  const tail = calls.some(call => !call.isDone) ? IN_FLIGHT : ''
+  let text = `  ▸ ${calls[0]?.tool ?? 'tool'}`
+  let shown = 0
 
   for (const call of calls) {
-    if (!names.includes(call.tool)) {
-      names.push(call.tool)
+    if (call.subject === '') {
+      continue
+    }
+
+    const next = `${text}${shown === 0 ? ' ' : ', '}${call.subject}`
+    const rest = calls.length - shown - 1
+    const more = rest > 0 ? `, +${rest}` : ''
+
+    // The first subject always shows, cut to the row if it must be.
+    if (shown > 0 && widthOf(`${next}${more}${tail}`) > columns) {
+      break
+    }
+
+    text = next
+    shown += 1
+  }
+
+  const left = calls.length - shown
+
+  if (shown === 0 && calls.length > 1) {
+    text += ` ×${calls.length}`
+  } else if (shown > 0 && left > 0) {
+    text += `, +${left}`
+  }
+
+  return `${fit(text, columns - widthOf(tail))}${tail}`
+}
+
+// The calls no words have followed and no result has answered: what the
+// agent waits on now.
+const pendingOf = (items: readonly FeedItem[]): ToolItem[] => {
+  const pending: ToolItem[] = []
+
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    const item = items[index]
+
+    if (item === undefined || item.kind !== 'tool') {
+      break
+    }
+
+    if (!item.isDone) {
+      pending.unshift(item)
     }
   }
 
-  return `  ▸ ${names
-    .map(name => {
-      const same = calls.filter(call => call.tool === name)
-      const [only] = same
+  return pending
+}
 
-      if (same.length > 1 || only === undefined) {
-        return `${name} ×${same.length}`
-      }
+export type Status = { text: string; failures: number }
 
-      return only.subject === '' ? name : `${name} ${only.subject}`
-    })
-    .join(' · ')}`
+// The row under a heading: what the agent waits on and for how long (a call
+// in flight, or the model's next words), and how many calls in a row have
+// failed up to now. The time is since a row last reached its conversation.
+export const statusOf = (
+  items: readonly FeedItem[],
+  row: Pick<AgentRow, 'state' | 'lastActiveAt'>,
+  at: number,
+): Status => {
+  let failures = 0
+
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    const item = items[index]
+
+    if (item === undefined || item.kind !== 'tool' || !item.isDone) {
+      continue
+    }
+
+    if (item.error === null) {
+      break
+    }
+
+    failures += 1
+  }
+
+  // One that waits for a message stands still as it should: no time to tell.
+  if (row.state === 'waiting') {
+    return { text: '待機中', failures }
+  }
+
+  const since = elapsed(Math.max(0, at - row.lastActiveAt))
+  const pending = pendingOf(items)
+  const [first] = pending
+
+  if (first === undefined) {
+    return { text: `応答待ち ${since}`, failures }
+  }
+
+  const others = pending.length > 1 ? ` ほか ${pending.length - 1} 件` : ''
+
+  return { text: `${first.tool}${others} 実行中 ${since}`, failures }
 }
 
 // The history as rows of the detail section, `columns` cells wide: the
-// agent's words whole, each run of tool calls between them as one row, and
-// of a call's result only an error.
+// agent's words whole, a row for each tool call between them (a run of calls
+// to one tool that only looks is one row), and of a call's result only an
+// error, under the row of its call.
 export const linesOf = (items: readonly FeedItem[], columns: number): Line[] => {
   const lines: Line[] = []
   let run: ToolItem[] = []
@@ -807,7 +896,7 @@ export const linesOf = (items: readonly FeedItem[], columns: number): Line[] => 
       return
     }
 
-    lines.push({ text: fit(callsLine(run), columns), tone: 'tool' })
+    lines.push({ text: callsLine(run, columns), tone: 'tool' })
 
     for (const call of run) {
       if (call.error !== null) {
@@ -823,6 +912,12 @@ export const linesOf = (items: readonly FeedItem[], columns: number): Line[] => 
 
   for (const item of items) {
     if (item.kind === 'tool') {
+      const [head] = run
+
+      if (head !== undefined && (head.tool !== item.tool || !FOLDED.has(item.tool))) {
+        flush()
+      }
+
       run.push(item)
 
       continue
@@ -850,11 +945,8 @@ export const linesOf = (items: readonly FeedItem[], columns: number): Line[] => 
         lines.push({ text: `${index === 0 ? '∴' : ' '} ${text}`, tone: 'think' })
       })
     } else {
-      const rows = capped(wrap(`依頼: ${item.text}`, columns), TASK_LINES)
-
-      for (const text of rows) {
-        lines.push({ text, tone: 'task' })
-      }
+      // The heading names the task already: of its text one row is enough.
+      lines.push({ text: fit(oneLine(`依頼: ${item.text}`, 400), columns), tone: 'task' })
     }
   }
 

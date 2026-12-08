@@ -22,6 +22,7 @@ import {
   rowText,
   scrolled,
   sectionsOf,
+  statusOf,
   stepSelection,
   windowOf,
 } from './model'
@@ -499,7 +500,8 @@ export const register: Register = on => {
   )
 
   // The pane: the live agents at once, the rows split evenly among them.
-  // Each has a heading and, beneath, the latest of what it said and did.
+  // Each has a heading, a row that says what it waits on and, beneath, the
+  // latest of what it said and did.
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text } = $.ui.resolve(e)
     const rows = await read($, agents)
@@ -548,14 +550,17 @@ export const register: Register = on => {
       <Box flexDirection="column">
         {shown.map(({ entry, room: share }, index) => {
           const { row, depth } = entry
-          // A rule parts it from the section above, out of its own rows.
+          // A rule parts it from the section above, out of its own rows, and
+          // the row under the heading says what it waits on.
           const hasRule = index > 0
-          const room = Math.max(1, share - (hasRule ? 1 : 0))
+          const room = Math.max(1, share - 1 - (hasRule ? 1 : 0))
           const engine = engineOf(row)
           const hue = HUES[row.hue % HUES.length]
           const mark = MARKS[row.state]
           const isSelected = row.id === chosen.agentId
-          const lines = linesOf(histories[row.id] ?? [], columns)
+          const history = histories[row.id] ?? []
+          const status = statusOf(history, row, at)
+          const lines = linesOf(history, columns)
           const { start, maxTop } = windowOf(
             lines.length,
             room,
@@ -592,6 +597,16 @@ export const register: Register = on => {
                 <Text color={hue}>{row.description}</Text>
                 {engine !== '' && <Text dimColor> · {engine}</Text>}
                 {behind > 0 ? ` ↓あと ${behind} 行` : ''}
+              </Text>
+              <Text wrap="truncate-end">
+                <Text dimColor>
+                  {'   '}
+                  {'  '.repeat(depth)}
+                  {status.text}
+                </Text>
+                {status.failures > 0 && (
+                  <Text color="error"> · ✗×{status.failures}</Text>
+                )}
               </Text>
               {body.length === 0 && <Text dimColor>（まだ発言はありません）</Text>}
               {body.map(line => (

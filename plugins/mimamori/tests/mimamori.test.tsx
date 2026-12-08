@@ -15,6 +15,7 @@ import {
   linesOf,
   modelName,
   sectionsOf,
+  statusOf,
   subjectOf,
   mergeRoster,
   ordered,
@@ -154,11 +155,11 @@ test('the rows are split evenly among the live agents, the selected one always s
   expect(even.shown.map(one => one.room)).toEqual([6, 6, 5])
   expect(even.hiddenLive).toBe(0)
 
-  // Too many for four rows each: one row counts the rest.
-  const tight = sectionsOf(live, 9, 'c')
+  // Too many for five rows each: one row counts the rest.
+  const tight = sectionsOf(live, 11, 'c')
 
   expect(idsOf(tight.shown.map(one => one.entry))).toEqual(['a', 'c'])
-  expect(tight.shown.map(one => one.room)).toEqual([3, 3])
+  expect(tight.shown.map(one => one.room)).toEqual([4, 4])
   expect(tight.hiddenLive).toBe(1)
 
   expect(endedLine([row('a'), row('x', { state: 'done' }), row('y', { state: 'failed' })])).toBe(
@@ -352,39 +353,111 @@ test('rows are cut and wrapped by terminal cells, wide characters counting two',
   ])
 })
 
-test('a run of tool calls is one row, and a call says only what it is about', async () => {
+test('a call has a row of its own, and a run of looks is one row', async () => {
   expect(subjectOf({ file_path: '/Users/me/repo/plugins/kata/skills/finish/SKILL.md' })).toBe(
     'finish/SKILL.md',
   )
   expect(subjectOf({ command: 'cd /Users/me/repo && grep -n kata: SKILL.md' })).toBe(
     'grep -n kata: SKILL.md',
   )
-  expect(subjectOf({ command: 'x'.repeat(80) }).length).toBe(48)
+  expect(subjectOf({ command: 'x'.repeat(400) }).length).toBe(160)
   expect(subjectOf({})).toBe('')
 
-  const call = (id: string, tool: string, subject: string) =>
-    ({ kind: 'tool', id, tool, subject, isDone: true, error: null }) as const
+  const call = (
+    id: string,
+    tool: string,
+    subject: string,
+    over: { isDone?: boolean; error?: string } = {},
+  ) =>
+    ({
+      kind: 'tool',
+      id,
+      tool,
+      subject,
+      isDone: over.isDone ?? true,
+      error: over.error ?? null,
+    }) as const
 
   const lines = linesOf(
     [
+      { kind: 'task', text: 'one\ntwo\nthree' },
       { kind: 'say', text: 'first' },
-      call('a', 'Read', 'finish/SKILL.md'),
-      call('b', 'Bash', 'grep one'),
-      call('c', 'Bash', 'grep two'),
+      call('a', 'Read', 'loader/kind.go'),
+      call('b', 'Read', 'loader/loader.go'),
+      call('c', 'Bash', 'go vet ./loader/...'),
+      call('d', 'Bash', 'go test ./loader/', { error: 'FAIL loader' }),
+      call('e', 'Read', 'loader/kind_test.go'),
       { kind: 'say', text: 'second' },
-      call('d', 'SubagentHandback', ''),
+      call('f', 'SubagentHandback', ''),
+      call('g', 'Bash', 'go test ./...', { isDone: false }),
     ],
     60,
   )
 
-  // The results of the calls are nowhere: only an error would show.
+  // The task is one row. The results of the calls are nowhere: only an
+  // error shows, under its own call.
   expect(lines.map(line => line.text)).toEqual([
+    '依頼: one two three',
     'first',
-    '  ▸ Read finish/SKILL.md · Bash ×2',
+    '  ▸ Read loader/kind.go, loader/loader.go',
+    '  ▸ Bash go vet ./loader/...',
+    '  ▸ Bash go test ./loader/',
+    '  ✗ Bash: FAIL loader',
+    '  ▸ Read loader/kind_test.go',
     '',
     'second',
     '  ▸ SubagentHandback',
+    '  ▸ Bash go test ./... …実行中',
   ])
+
+  // A run too long for the row counts what it leaves out, and a call is cut
+  // to the row with its mark kept.
+  const reads = ['a', 'b', 'c', 'd', 'e'].map(id => call(id, 'Read', `dir/${id}.go`))
+
+  expect(linesOf(reads, 32).map(line => line.text)).toEqual(['  ▸ Read dir/a.go, dir/b.go, +3'])
+  expect(
+    linesOf([call('x', 'Bash', 'y'.repeat(80), { isDone: false })], 30).map(line => line.text),
+  ).toEqual([`  ▸ Bash ${'y'.repeat(12)}… …実行中`])
+  expect(linesOf([call('p', 'Glob', ''), call('q', 'Glob', '')], 30)[0]?.text).toBe('  ▸ Glob ×2')
+})
+
+test('the row under a heading says what the agent waits on, and its failures', async () => {
+  const call = (id: string, tool: string, isDone: boolean, error: string | null = null) =>
+    ({ kind: 'tool', id, tool, subject: '', isDone, error }) as const
+  const running = { state: 'running', lastActiveAt: T0 } as const
+
+  expect(statusOf([], running, T0 + 12_000)).toEqual({ text: '応答待ち 12s', failures: 0 })
+  expect(statusOf([call('a', 'Bash', false)], running, T0 + 80_000)).toEqual({
+    text: 'Bash 実行中 1m20s',
+    failures: 0,
+  })
+  expect(
+    statusOf(
+      [call('a', 'Bash', false), call('b', 'Read', true), call('c', 'Grep', false)],
+      running,
+      T0 + 5_000,
+    ).text,
+  ).toBe('Bash ほか 1 件 実行中 5s')
+  // A call that words have followed is not waited on, answered or not.
+  expect(
+    statusOf([call('a', 'Bash', false), { kind: 'say', text: 'on' }], running, T0 + 1_000).text,
+  ).toBe('応答待ち 1s')
+  // The failures are the ones in a row up to now: a success ends the count.
+  expect(
+    statusOf(
+      [
+        call('a', 'Bash', true, 'x'),
+        call('b', 'Bash', true),
+        call('c', 'Bash', true, 'y'),
+        { kind: 'say', text: 'again' },
+        call('d', 'Bash', true, 'z'),
+        call('e', 'Bash', false),
+      ],
+      running,
+      T0,
+    ).failures,
+  ).toBe(2)
+  expect(statusOf([], { state: 'waiting', lastActiveAt: T0 }, T0 + 9_000).text).toBe('待機中')
 })
 
 test('the detail window keeps to the newest until scrolled, and returns there', async () => {
@@ -598,6 +671,9 @@ test('the live agents show at once, each with its words beneath', async ($, on) 
   expect(all).toContain('Next the callers.')
   expect(all).toContain('  ▸ Grep validate(')
   expect(all).not.toContain('4 matches')
+  // Under each heading, what it waits on: the child a level in.
+  expect(texts.some(text => /^ {3}応答待ち [\dms]+$/.test(text))).toBe(true)
+  expect(texts.some(text => /^ {5}応答待ち [\dms]+$/.test(text))).toBe(true)
   expect(all).toContain('middleware read.')
   expect(all).toContain('Option+↑↓ 切替 · Option+PgUp/PgDn スクロール · /mimamori keys')
 })
