@@ -172,7 +172,7 @@ test('a reply keeps the engine row until highlight is on', async ($, on) => {
     { color: '#7dff9b' },
   )
   expect((await after.find({ type: 'Text', text: /^話$/ }))?.props).toMatchObject(
-    { italic: true },
+    { color: '#ffb454', italic: true },
   )
   expect((await after.find({ type: 'Markdown' }))?.props).toMatchObject({
     text: '| a | b |\n|---|---|\n| 1 | 2 |',

@@ -143,7 +143,8 @@ const heading = (
   )
 }
 
-// A paragraph's runs: a strong run and inline code in the palette's colours.
+// A paragraph's runs: a strong run, inline code and an emphasis in the
+// palette's colours.
 const inlines = (
   table: Table,
   runs: readonly Inline[],
@@ -161,7 +162,9 @@ const inlines = (
         {inlines(table, run.children, palette)}
       </Text>
     ) : (
-      <Text italic>{inlines(table, run.children, palette)}</Text>
+      <Text color={palette.em} italic>
+        {inlines(table, run.children, palette)}
+      </Text>
     ),
   )
 }
