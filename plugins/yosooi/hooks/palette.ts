@@ -6,6 +6,8 @@ export type Palette = {
   // Chip backgrounds by what a tool does.
   exec: string
   read: string
+  search: string
+  web: string
   write: string
   other: string
   ok: string
@@ -24,11 +26,13 @@ export const PALETTES: Record<Exclude<PaletteName, 'off'>, Palette> = {
     stops: ['#ff2bd6', '#8a5cff', '#00e5ff'],
     exec: '#ffb454',
     read: '#00e5ff',
+    search: '#6aa8ff',
+    web: '#ff8ad8',
     write: '#7dff9b',
     other: '#b69cff',
     ok: '#7dff9b',
     error: '#ff5370',
-    strong: '#ff5370',
+    strong: '#ff7a90',
     code: '#7dff9b',
     em: '#ffb454',
     ink: '#0b0b14',
@@ -37,11 +41,13 @@ export const PALETTES: Record<Exclude<PaletteName, 'off'>, Palette> = {
     stops: ['#ffd166', '#ff7a45', '#e0245e'],
     exec: '#ffd166',
     read: '#ff9e7a',
+    search: '#d9a05b',
+    web: '#c792ea',
     write: '#f2e9a0',
     other: '#f08fb0',
     ok: '#f2e9a0',
     error: '#ff4d5e',
-    strong: '#ff4d5e',
+    strong: '#ff7480',
     code: '#f2e9a0',
     em: '#ffa64d',
     ink: '#1a0d0a',
@@ -50,11 +56,13 @@ export const PALETTES: Record<Exclude<PaletteName, 'off'>, Palette> = {
     stops: ['#d9ff8a', '#3ddc84', '#00a8a8'],
     exec: '#f0d264',
     read: '#5fd7c7',
+    search: '#7fc4f0',
+    web: '#e0a8d8',
     write: '#a6f070',
     other: '#9ad0a0',
     ok: '#a6f070',
     error: '#ff6b6b',
-    strong: '#ff6b6b',
+    strong: '#ff8a8a',
     code: '#a6f070',
     em: '#f0d264',
     ink: '#07140c',
@@ -63,6 +71,8 @@ export const PALETTES: Record<Exclude<PaletteName, 'off'>, Palette> = {
     stops: ['#e6f7ff', '#7ab8ff', '#6a6cff'],
     exec: '#ffd9a0',
     read: '#9fd8ff',
+    search: '#6f9cff',
+    web: '#f0b3e0',
     write: '#b8f2e6',
     other: '#b9b6ff',
     ok: '#b8f2e6',

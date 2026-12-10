@@ -167,7 +167,7 @@ test('a reply keeps the engine row until highlight is on', async ($, on) => {
     reply('これは **重要で `code` 入り** の *話* です。\n\n| a | b |\n|---|---|\n| 1 | 2 |'),
   )
   const strong = await after.find({ type: 'Text', text: /^重要で code 入り$/ })
-  expect(strong?.props).toMatchObject({ color: '#ff5370', weight: 'bold' })
+  expect(strong?.props).toMatchObject({ color: '#ff7a90', weight: 'bold' })
   expect((await after.find({ type: 'Text', text: /^code$/ }))?.props).toMatchObject(
     { color: '#7dff9b' },
   )
@@ -215,4 +215,41 @@ test('a reply the mod cannot read stays the engine row', async ($, on) => {
   expect(await loose.find({ type: 'Text', text: /^結論$/ })).toBeDefined()
   expect(await loose.find({ type: 'Text', text: /^⏺$/ })).toBeUndefined()
   await loose.unmount()
+})
+
+test('reading, searching and the web get a chip colour each', async ($, on) => {
+  engine(on)
+
+  const colours = new Set<unknown>()
+
+  for (const [tool, input] of [
+    ['Read', { file_path: '/a.ts' }],
+    ['Grep', { pattern: 'x' }],
+    ['WebSearch', { query: 'x' }],
+    ['Bash', { command: 'ls' }],
+    ['Edit', { file_path: '/a.ts' }],
+    ['Skill', { skill: 'x' }],
+  ] as const) {
+    const call = await $.ui.mount({
+      ...row,
+      component: 'ToolUse',
+      props: {
+        tool_use_id: 'r1',
+        isRunning: false,
+        isErrored: false,
+        isInterrupted: false,
+        tool,
+        input,
+      },
+    })
+    const chip = await call.find({
+      type: 'Text',
+      text: new RegExp(`^ ${tool.toUpperCase()} $`),
+    })
+    expect(chip?.props.backgroundColor).toBeDefined()
+    colours.add(chip?.props.backgroundColor)
+    await call.unmount()
+  }
+
+  expect(colours.size).toBe(6)
 })

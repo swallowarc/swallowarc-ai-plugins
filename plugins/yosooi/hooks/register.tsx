@@ -28,17 +28,21 @@ const frame = atom({ plugin: 'yosooi', key: 'frame' } as const, 0)
 const HIGHLIGHT_KEY = 'highlight'
 const highlight = atom({ plugin: 'yosooi', key: 'highlight' } as const, false)
 
-// Tools whose row the mod draws itself, by what they do. Any other tool
-// (an agent, a question, a plan) keeps the engine's row, which shows more
-// than one line could.
-const KINDS: Record<string, 'exec' | 'read' | 'write' | 'other'> = {
+// Tools whose row the mod draws itself, by what they do. Reading is three
+// kinds, a file read, a search and the web, so a run of look-ups is not one
+// colour. Any other tool (an agent, a question, a plan) keeps the engine's
+// row, which shows more than one line could.
+const KINDS: Record<
+  string,
+  'exec' | 'read' | 'search' | 'web' | 'write' | 'other'
+> = {
   Bash: 'exec',
   Read: 'read',
-  Grep: 'read',
-  Glob: 'read',
-  WebFetch: 'read',
-  WebSearch: 'read',
-  ToolSearch: 'read',
+  Grep: 'search',
+  Glob: 'search',
+  ToolSearch: 'search',
+  WebFetch: 'web',
+  WebSearch: 'web',
   Edit: 'write',
   Write: 'write',
   NotebookEdit: 'write',
@@ -103,6 +107,8 @@ const describe = (
 const KIND_COLOR = {
   exec: (p: Palette) => p.exec,
   read: (p: Palette) => p.read,
+  search: (p: Palette) => p.search,
+  web: (p: Palette) => p.web,
   write: (p: Palette) => p.write,
   other: (p: Palette) => p.other,
 }
