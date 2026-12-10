@@ -1,7 +1,13 @@
 import { atom, read, update } from 'claude-code'
-import type { ElementTable, Register, Timer } from 'claude-code'
+import type {
+  ElementTable,
+  Register,
+  RenderChildren,
+  Timer,
+} from 'claude-code'
 
 import type { PaletteName } from '../types'
+import { blocks, type Block, type Inline } from './highlight'
 import {
   PALETTES,
   PALETTE_NAMES,
@@ -19,6 +25,8 @@ const paletteName = atom(
   'neon' as PaletteName,
 )
 const frame = atom({ plugin: 'yosooi', key: 'frame' } as const, 0)
+const HIGHLIGHT_KEY = 'highlight'
+const highlight = atom({ plugin: 'yosooi', key: 'highlight' } as const, false)
 
 // Tools whose row the mod draws itself, by what they do. Any other tool
 // (an agent, a question, a plan) keeps the engine's row, which shows more
@@ -135,6 +143,57 @@ const heading = (
   )
 }
 
+// A paragraph's runs: a strong run and inline code in the palette's colours.
+const inlines = (
+  table: Table,
+  runs: readonly Inline[],
+  palette: Palette,
+): RenderChildren[] => {
+  const { Text } = table
+
+  return runs.map(run =>
+    run.kind === 'text' ? (
+      run.text
+    ) : run.kind === 'code' ? (
+      <Text color={palette.code}>{run.text}</Text>
+    ) : run.kind === 'strong' ? (
+      <Text color={palette.strong} weight="bold">
+        {inlines(table, run.children, palette)}
+      </Text>
+    ) : (
+      <Text italic>{inlines(table, run.children, palette)}</Text>
+    ),
+  )
+}
+
+// A reply's row drawn by the mod: the engine's bullet and indent, the
+// paragraphs coloured, every other block the engine's own markdown.
+const body = (
+  table: Table,
+  parts: readonly Block[],
+  palette: Palette,
+  isFirstOfReply: boolean,
+) => {
+  const { Box, Text, Markdown } = table
+
+  return (
+    <Box flexDirection="row" marginTop={1}>
+      <Box width={2} flexShrink={0}>
+        <Text>{isFirstOfReply ? '⏺' : ' '}</Text>
+      </Box>
+      <Box flexDirection="column" flexGrow={1} flexShrink={1} gap={1}>
+        {parts.map(part =>
+          part.kind === 'markdown' ? (
+            <Markdown text={part.text} />
+          ) : (
+            <Text>{inlines(table, part.inlines, palette)}</Text>
+          ),
+        )}
+      </Box>
+    </Box>
+  )
+}
+
 // The palette in force, or null while the mod is switched off.
 async function current(
   $: Parameters<typeof read>[0],
@@ -152,7 +211,7 @@ export const register: Register = on => {
     await $.command.register({
       name: 'yosooi',
       description: 'トランスクリプトの配色を切り替える',
-      argumentHint: `[${PALETTE_NAMES.join('|')}|off]`,
+      argumentHint: `[${PALETTE_NAMES.join('|')}|off|highlight [on|off]]`,
     })
     const stored = await $.store.get(STORE_KEY)
 
@@ -160,16 +219,43 @@ export const register: Register = on => {
       await update($, paletteName, () => stored)
     }
 
+    if ((await $.store.get(HIGHLIGHT_KEY)) === true) {
+      await update($, highlight, () => true)
+    }
+
     return next(e)
   })
 
   on('command.run', { command: 'yosooi' }, async ($, e) => {
     const asked = e.args.trim().toLowerCase()
+    const onOff = async () => ((await read($, highlight)) ? 'on' : 'off')
 
     if (asked === '') {
       return {
-        text: `配色: ${await read($, paletteName)}（選べる配色: ${PALETTE_NAMES.join(', ')}, off）`,
+        text: [
+          `配色: ${await read($, paletteName)}（選べる配色: ${PALETTE_NAMES.join(', ')}, off）`,
+          `本文の色付け: ${await onOff()}（/yosooi highlight on|off で切り替える）`,
+        ].join('\n'),
       }
+    }
+
+    const [first, second, ...rest] = asked.split(/\s+/)
+
+    if (first === 'highlight') {
+      if (second === undefined) {
+        return { text: `本文の色付け: ${await onOff()}` }
+      }
+
+      if ((second !== 'on' && second !== 'off') || rest.length > 0) {
+        return {
+          text: `「${asked}」は受け付けない。/yosooi highlight on か /yosooi highlight off で指定する。`,
+        }
+      }
+
+      await update($, highlight, () => second === 'on')
+      await $.store.set(HIGHLIGHT_KEY, second === 'on')
+
+      return { text: `本文の色付け: ${second}` }
     }
 
     if (!isPaletteName(asked)) {
@@ -211,11 +297,7 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
-    if (
-      e.surface !== 'terminal' ||
-      !e.props.isFirstOfReply ||
-      e.props.isSummary
-    ) {
+    if (e.surface !== 'terminal' || e.props.isSummary) {
       return next(e)
     }
 
@@ -227,11 +309,20 @@ export const register: Register = on => {
 
     const table = $.ui.resolve(e)
     const { Box } = table
+    const parts = (await read($, highlight)) ? blocks(e.props.text) : null
+    const row =
+      parts === null
+        ? await next(e)
+        : body(table, parts, palette, e.props.isFirstOfReply)
+
+    if (!e.props.isFirstOfReply) {
+      return row
+    }
 
     return (
       <Box flexDirection="column" marginTop={1}>
         {heading(table, '✦ CLAUDE', palette, e.viewport?.columns, true)}
-        {await next(e)}
+        {row}
       </Box>
     )
   })

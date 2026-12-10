@@ -7,6 +7,8 @@ declare module 'claude-code' {
       palette: PaletteName
       // The spinner's animation frame, written by a timer while it is drawn.
       frame: number
+      // Whether the mod colours a reply's strong runs and inline code itself.
+      highlight: boolean
     }
   }
 }

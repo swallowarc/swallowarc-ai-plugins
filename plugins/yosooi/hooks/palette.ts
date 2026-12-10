@@ -10,6 +10,9 @@ export type Palette = {
   other: string
   ok: string
   error: string
+  // A reply's own words: a strong run and inline code.
+  strong: string
+  code: string
   // Text drawn on a chip.
   ink: string
 }
@@ -23,6 +26,8 @@ export const PALETTES: Record<Exclude<PaletteName, 'off'>, Palette> = {
     other: '#b69cff',
     ok: '#7dff9b',
     error: '#ff5370',
+    strong: '#ff5370',
+    code: '#7dff9b',
     ink: '#0b0b14',
   },
   akane: {
@@ -33,6 +38,8 @@ export const PALETTES: Record<Exclude<PaletteName, 'off'>, Palette> = {
     other: '#f08fb0',
     ok: '#f2e9a0',
     error: '#ff4d5e',
+    strong: '#ff4d5e',
+    code: '#f2e9a0',
     ink: '#1a0d0a',
   },
   wakaba: {
@@ -43,6 +50,8 @@ export const PALETTES: Record<Exclude<PaletteName, 'off'>, Palette> = {
     other: '#9ad0a0',
     ok: '#a6f070',
     error: '#ff6b6b',
+    strong: '#ff6b6b',
+    code: '#a6f070',
     ink: '#07140c',
   },
   koori: {
@@ -53,6 +62,8 @@ export const PALETTES: Record<Exclude<PaletteName, 'off'>, Palette> = {
     other: '#b9b6ff',
     ok: '#b8f2e6',
     error: '#ff7a90',
+    strong: '#ff7a90',
+    code: '#b8f2e6',
     ink: '#0a0f1c',
   },
 }

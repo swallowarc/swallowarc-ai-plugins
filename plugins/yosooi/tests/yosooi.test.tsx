@@ -131,3 +131,88 @@ test('/yosooi off hands every row back to the engine', async ($, on) => {
   expect((await off.find({ type: 'Text' }))?.text).toBe('engine')
   await off.unmount()
 })
+
+const reply = (text: string, isFirstOfReply = true) =>
+  ({
+    ...row,
+    component: 'AssistantMessage',
+    props: { text, isFirstOfReply },
+  }) as const
+
+const run = (args: string) => ({
+  command: 'yosooi',
+  args,
+  origin: { kind: 'composer' } as const,
+  presentation: { isFullscreen: false, columns: 80 },
+})
+
+test('a reply keeps the engine row until highlight is on', async ($, on) => {
+  engine(on)
+  on('store.set', () => ({ value: undefined }))
+
+  const before = await $.ui.mount(reply('これは **重要** です。'))
+  expect(await before.find({ type: 'Text', text: /^engine$/ })).toBeDefined()
+  expect(await before.find({ type: 'Text', text: /^重要$/ })).toBeUndefined()
+  await before.unmount()
+
+  expect((await $.command.run(run('highlight on')))?.text).toBe(
+    '本文の色付け: on',
+  )
+  expect((await $.command.run(run('')))?.text).toContain('本文の色付け: on')
+  expect((await $.command.run(run('highlight maybe')))?.text).toContain(
+    '受け付けない',
+  )
+
+  const after = await $.ui.mount(
+    reply('これは **重要で `code` 入り** の *話* です。\n\n| a | b |\n|---|---|\n| 1 | 2 |'),
+  )
+  const strong = await after.find({ type: 'Text', text: /^重要で code 入り$/ })
+  expect(strong?.props).toMatchObject({ color: '#ff5370', weight: 'bold' })
+  expect((await after.find({ type: 'Text', text: /^code$/ }))?.props).toMatchObject(
+    { color: '#7dff9b' },
+  )
+  expect((await after.find({ type: 'Text', text: /^話$/ }))?.props).toMatchObject(
+    { italic: true },
+  )
+  expect((await after.find({ type: 'Markdown' }))?.props).toMatchObject({
+    text: '| a | b |\n|---|---|\n| 1 | 2 |',
+  })
+  expect(await after.find({ type: 'Text', text: /^⏺$/ })).toBeDefined()
+  expect(await after.find({ type: 'Text', text: /CLAUDE/ })).toBeDefined()
+  expect(await after.find({ type: 'Text', text: /^engine$/ })).toBeUndefined()
+  await after.unmount()
+
+  await $.command.run(run('highlight off'))
+  const off = await $.ui.mount(reply('これは **重要** です。'))
+  expect(await off.find({ type: 'Text', text: /^engine$/ })).toBeDefined()
+  await off.unmount()
+})
+
+test('a reply the mod cannot read stays the engine row', async ($, on) => {
+  engine(on)
+  on('store.set', () => ({ value: undefined }))
+  await $.command.run(run('highlight on'))
+
+  for (const text of [
+    '強調のない段落。',
+    '- **リスト** の中',
+    '**強調** と [リンク](https://example.com)',
+    '閉じていない **強調',
+    '**強調** と _下線の強調_',
+    '```\n**コード**\n\n**の中**\n```',
+  ]) {
+    const kept = await $.ui.mount(reply(text, false))
+    expect(await kept.find({ type: 'Text', text: /^engine$/ })).toBeDefined()
+    await kept.unmount()
+  }
+
+  const loose = await $.ui.mount(
+    reply('- 一つ目\n\n- 二つ目\n\n**結論** です。', false),
+  )
+  expect((await loose.find({ type: 'Markdown' }))?.props).toMatchObject({
+    text: '- 一つ目\n\n- 二つ目',
+  })
+  expect(await loose.find({ type: 'Text', text: /^結論$/ })).toBeDefined()
+  expect(await loose.find({ type: 'Text', text: /^⏺$/ })).toBeUndefined()
+  await loose.unmount()
+})
